@@ -48,6 +48,8 @@ private:
     void draw_imgui();
 
 private:
+    GLFWwindow* window = nullptr;
+
     Atomic_Bool reference_renderer_running{false};
     Thread reference_renderer_thread;
     Reference_Renderer_Config reference_renderer_config;

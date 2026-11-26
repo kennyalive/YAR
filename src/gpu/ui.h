@@ -15,6 +15,7 @@ struct UI_Actions
 struct UI
 {
     static void apply_style();
+    static void set_dpi_scale(float scale);
     UI_Actions run_imgui();
 
     bool show_ui = true;

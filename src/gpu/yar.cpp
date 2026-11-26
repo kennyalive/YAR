@@ -17,6 +17,8 @@
 #include "imgui/imgui_impl_glfw.h"
 
 void YAR::initialize(GLFWwindow* window, int gpu_index) {
+    this->window = window;
+
     const char* instance_extensions[] = {
         VK_KHR_SURFACE_EXTENSION_NAME,
 #ifdef VK_USE_PLATFORM_WIN32_KHR
@@ -152,6 +154,10 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
 
         ImGui_ImplVulkan_Init(&init_info);
         UI::apply_style();
+
+        float content_scale;
+        glfwGetWindowContentScale(window, &content_scale, nullptr);
+        UI::set_dpi_scale(content_scale);
     }
 
     timer_frame = time_keeper.allocate_timer("frame");
@@ -237,6 +243,21 @@ void YAR::write_common_descriptors()
     descriptor_heap.write_sampler_descriptor(sampler_create_info, descriptor_heap_layout.image_sampler);
 }
 
+static void set_window_title(GLFWwindow* window, String_View project_path)
+{
+    if (project_path.size == 0) {
+        glfwSetWindowTitle(window, "YAR");
+        return;
+    }
+    // Scene files are often named just "scene", add the parent directory in this case
+    String_View name = path_filename(project_path);
+    if (string_equals_ignore_case(path_stem(project_path), "scene")) {
+        const size_t name_offset = path_parent(path_parent(project_path)).size;
+        name = {project_path.data + name_offset, project_path.size - name_offset};
+    }
+    glfwSetWindowTitle(window, string_concat("YAR - ", name).data());
+}
+
 void YAR::load_project(const String& input_file)
 {
     ASSERT(scene.type == Scene_Type::none);
@@ -262,6 +283,7 @@ void YAR::load_project(const String& input_file)
     flying_camera.initialize(scene.view_points[0], scene.z_is_up);
     ui.scene_loaded = true;
     snprintf(ui.project_file, sizeof(ui.project_file), "%s", input_file.data());
+    set_window_title(window, input_file);
 
     if (ui.rendering_algorithm == 0) {
         direct_lighting_renderer.activate();
@@ -283,6 +305,7 @@ void YAR::unload_project()
     scene = Scene{};
     flying_camera = Flying_Camera{};
     ui.scene_loaded = false;
+    set_window_title(window, "");
 }
 
 void YAR::run_frame()

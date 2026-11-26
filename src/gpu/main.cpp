@@ -4,6 +4,13 @@
 
 #include "glfw/glfw3.h"
 
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#define WIN32_LEAN_AND_MEAN
+#include "glfw/glfw3native.h"
+#include <dwmapi.h>
+#endif
+
 struct Command_Line_Params
 {
     bool requested_help_info = false;
@@ -16,8 +23,8 @@ struct Window_State
 {
     GLFWwindow* window = nullptr;
     YAR* yar = nullptr;
-    int width = 960;
-    int height= 720;
+    int width = 1600;
+    int height = 1000;
     bool active = false;
     bool vsync = false;
 };
@@ -95,6 +102,11 @@ static void glfw_key_callback(GLFWwindow* window, int key, int scancode, int act
     }
 }
 
+static void glfw_content_scale_callback(GLFWwindow* window, float xscale, float yscale)
+{
+    UI::set_dpi_scale(xscale);
+}
+
 static void check_if_swapchain_needs_something(Window_State& window_state)
 {
     int width, height;
@@ -120,6 +132,32 @@ static void check_if_swapchain_needs_something(Window_State& window_state)
     }
 }
 
+static void fit_window_size_to_monitor(int& width, int& height)
+{
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+    if (!mode) {
+        return;
+    }
+    const float scale = min(mode->width * 0.75f / width, mode->height * 0.75f / height);
+    if (scale < 1.f) {
+        width = int(width * scale);
+        height = int(height * scale);
+    }
+}
+
+// Supported starting from Windows 11
+static void set_caption_color(GLFWwindow* window)
+{
+#ifdef _WIN32
+    const COLORREF caption_color = RGB(30, 42, 42);
+    const COLORREF text_color = RGB(221, 232, 228);
+    HWND hwnd = glfwGetWin32Window(window);
+    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &caption_color, sizeof(caption_color));
+    DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &text_color, sizeof(text_color));
+#endif
+}
+
 static int run_realtime_renderer(const Command_Line_Params& params)
 {
     glfwSetErrorCallback(glfw_error_callback);
@@ -127,10 +165,12 @@ static int run_realtime_renderer(const Command_Line_Params& params)
         error("glfwInit failed");
     }
     Window_State window_state;
+    fit_window_size_to_monitor(window_state.width, window_state.height);
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     window_state.window = glfwCreateWindow(window_state.width, window_state.height, "YAR", nullptr, nullptr);
     ASSERT(window_state.window != nullptr);
+    set_caption_color(window_state.window);
     glfwSetKeyCallback(window_state.window, glfw_key_callback);
 
     YAR yar{};
@@ -140,6 +180,7 @@ static int run_realtime_renderer(const Command_Line_Params& params)
     window_state.active = true;
     window_state.vsync = yar.vsync_enabled();
     glfwSetWindowUserPointer(window_state.window, &window_state);
+    glfwSetWindowContentScaleCallback(window_state.window, glfw_content_scale_callback);
 
     if (!params.input_file.empty()) {
         yar.load_project(params.input_file);

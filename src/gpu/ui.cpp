@@ -8,10 +8,29 @@
 
 static const ImVec4 accent_fill(0.10f, 0.35f, 0.32f, 1.0f);
 
+static ImFont* load_system_font(const char* file_name)
+{
+    const char* windows_directory = getenv("SystemRoot");
+    if (!windows_directory) {
+        return nullptr;
+    }
+    const String path = path_join(path_join(windows_directory, "Fonts"), file_name);
+
+    ImFontConfig config;
+    config.Flags |= ImFontFlags_NoLoadError;
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.data(), 0.0f, &config);
+}
+
 void UI::apply_style() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.FontDefault = load_system_font("segoeui.ttf");
+    if (!io.FontDefault) {
+        io.FontDefault = io.Fonts->AddFontDefaultVector();
+    }
+
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
-    style.FontSizeBase = 18.0f;
+    style.FontSizeBase = 17.0f;
     style.WindowPadding = ImVec2(14.0f, 12.0f);
     style.FramePadding = ImVec2(10.0f, 6.0f);
     style.ItemSpacing = ImVec2(10.0f, 7.0f);
@@ -53,6 +72,11 @@ void UI::apply_style() {
     colors[ImGuiCol_ResizeGripActive] = accent;
     colors[ImGuiCol_TextSelectedBg] = accent_fill;
     colors[ImGuiCol_NavCursor] = accent;
+}
+
+void UI::set_dpi_scale(float scale)
+{
+    ImGui::GetStyle().FontScaleDpi = scale;
 }
 
 static void show_time_scope(const Vk_Timer* timer) {
