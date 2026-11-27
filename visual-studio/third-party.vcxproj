@@ -139,6 +139,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\third-party\cascadia-code\yar_numbers_bold.h" />
     <ClInclude Include="..\third-party\cgltf\cgltf.h" />
     <ClInclude Include="..\third-party\getopt\getopt.h" />
     <ClInclude Include="..\third-party\glfw\egl_context.h" />

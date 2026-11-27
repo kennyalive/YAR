@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="cascadia-code">
+      <UniqueIdentifier>{b89ae8a2-49fd-436f-8ae0-57fc6a3a173c}</UniqueIdentifier>
+    </Filter>
     <Filter Include="cgltf">
       <UniqueIdentifier>{a4b24cf8-84d0-41f3-97cc-e4fa1f616436}</UniqueIdentifier>
     </Filter>
@@ -167,6 +170,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\third-party\cascadia-code\yar_numbers_bold.h">
+      <Filter>cascadia-code</Filter>
+    </ClInclude>
     <ClInclude Include="..\third-party\cgltf\cgltf.h">
       <Filter>cgltf</Filter>
     </ClInclude>
