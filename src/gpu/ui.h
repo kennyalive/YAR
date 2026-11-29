@@ -16,6 +16,7 @@ struct UI
 {
     static void apply_style();
     static void set_dpi_scale(float scale);
+    void draw_fps();
     UI_Actions run_imgui();
 
     bool show_ui = true;
@@ -36,4 +37,7 @@ struct UI
         uint32_t spp = 4;
     };
     Reference_Renderer_Params ref_params;
+
+    float displayed_fps = 0.f;
+    double fps_refresh_time = -1.0;
 };

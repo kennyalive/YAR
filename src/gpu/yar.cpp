@@ -154,10 +154,6 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
 
         ImGui_ImplVulkan_Init(&init_info);
         UI::apply_style();
-
-        float content_scale;
-        glfwGetWindowContentScale(window, &content_scale, nullptr);
-        UI::set_dpi_scale(content_scale);
     }
 
     timer_frame = time_keeper.allocate_timer("frame");

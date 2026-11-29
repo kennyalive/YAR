@@ -16,6 +16,7 @@ struct Command_Line_Params
     bool requested_help_info = false;
     String data_dir;
     int gpu_index = -1;
+    int ui_scale_percent = 0; // 0 means the display scaling is used
     String input_file;
 };
 
@@ -55,8 +56,21 @@ static Command_Line_Params parse_command_line(int argc, char** argv)
                 i++;
             }
         }
+        else if (strcmp(argv[i], "-ui-scale") == 0) {
+            if (last) {
+                printf("-ui-scale parameter does not specify UI scale in percent\n");
+            }
+            else {
+                String_View text = argv[i + 1];
+                if (!string_parse_int(text, params.ui_scale_percent) || params.ui_scale_percent <= 0) {
+                    error("Invalid UI scale: %s", argv[i + 1]);
+                }
+                i++;
+            }
+        }
         else if (strcmp(argv[i], "-help") == 0) {
             printf("%-15s Path to the data directory. Default: %s\n", "-data-dir", get_data_directory().data());
+            printf("%-15s UI scale in percent. Default: scaling of the display.\n", "-ui-scale");
             printf("%-15s Help attempt (shows this information).\n", "-help");
             params.requested_help_info = true;
         }
@@ -180,7 +194,16 @@ static int run_realtime_renderer(const Command_Line_Params& params)
     window_state.active = true;
     window_state.vsync = yar.vsync_enabled();
     glfwSetWindowUserPointer(window_state.window, &window_state);
-    glfwSetWindowContentScaleCallback(window_state.window, glfw_content_scale_callback);
+
+    if (params.ui_scale_percent > 0) {
+        UI::set_dpi_scale(params.ui_scale_percent / 100.f);
+    }
+    else {
+        float content_scale;
+        glfwGetWindowContentScale(window_state.window, &content_scale, nullptr);
+        UI::set_dpi_scale(content_scale);
+        glfwSetWindowContentScaleCallback(window_state.window, glfw_content_scale_callback);
+    }
 
     if (!params.input_file.empty()) {
         yar.load_project(params.input_file);

@@ -115,6 +115,7 @@
     </ClCompile>
     <ClCompile Include="..\src\gpu\kernels\direct_lighting.cpp" />
     <ClCompile Include="..\src\gpu\ui.cpp" />
+    <ClCompile Include="..\src\gpu\ui_draw.cpp" />
     <ClCompile Include="..\src\gpu\vk.cpp" />
     <ClInclude Include="..\src\gpu\acceleration_structure.h" />
     <ClInclude Include="..\src\gpu\descriptor_heap_layout.h" />
@@ -130,6 +131,7 @@
     <ClInclude Include="..\src\gpu\yar.h" />
     <ClInclude Include="..\src\gpu\kernels\direct_lighting.h" />
     <ClInclude Include="..\src\gpu\ui.h" />
+    <ClInclude Include="..\src\gpu\ui_draw.h" />
     <ClInclude Include="..\src\gpu\vk.h" />
     <SlangShader Include="..\src\shaders\apply_tone_mapping.slang" />
     <SlangShader Include="..\src\shaders\resources.slang" />

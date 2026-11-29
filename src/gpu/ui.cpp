@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "ui_draw.h"
 
 #include "gpu/vk.h"
 
@@ -8,25 +9,8 @@
 
 static const ImVec4 accent_fill(0.10f, 0.35f, 0.32f, 1.0f);
 
-static ImFont* load_system_font(const char* file_name)
-{
-    const char* windows_directory = getenv("SystemRoot");
-    if (!windows_directory) {
-        return nullptr;
-    }
-    const String path = path_join(path_join(windows_directory, "Fonts"), file_name);
-
-    ImFontConfig config;
-    config.Flags |= ImFontFlags_NoLoadError;
-    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.data(), 0.0f, &config);
-}
-
 void UI::apply_style() {
-    ImGuiIO& io = ImGui::GetIO();
-    io.FontDefault = load_system_font("segoeui.ttf");
-    if (!io.FontDefault) {
-        io.FontDefault = io.Fonts->AddFontDefaultVector();
-    }
+    ui_load_fonts();
 
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
@@ -79,24 +63,71 @@ void UI::set_dpi_scale(float scale)
     ImGui::GetStyle().FontScaleDpi = scale;
 }
 
-static void show_time_scope(const Vk_Timer* timer) {
+static void show_time_scope(const Vk_Timer* timer)
+{
     ImGui::Text("%s time : %.2f ms", timer->name, timer->duration_ms);
     for (const Vk_Timer* nested_timer : timer->nested_timers) {
         show_time_scope(nested_timer);
     }
 }
 
-UI_Actions UI::run_imgui() {
+void UI::draw_fps()
+{
+    // Refreshed a few times per second to keep the digits readable
+    const double time = ImGui::GetTime();
+    if (time - fps_refresh_time >= 0.25) {
+        displayed_fps = ImGui::GetIO().Framerate;
+        fps_refresh_time = time;
+    }
+    char fps_text[16];
+    char ms_text[16];
+    snprintf(fps_text, sizeof(fps_text), "%.0f", displayed_fps);
+    snprintf(ms_text, sizeof(ms_text), "%.1f", 1000.f / displayed_fps);
+
+    // Round font sizes, ImGui draws a size like 24.6 blurry
+    const float scale = ui_scale();
+    const float number_size = float(int(30.f * scale + 0.5f));
+    const float unit_size = float(int(16.4f * scale + 0.5f));
+
+    struct Part
+    {
+        const char* text;
+        ImFont* font;
+        float size;
+        ImU32 color;
+        float gap; // distance to the part on the left
+    };
+    // Listed from right to left, the text is aligned to the right
+    const Part parts[] = {
+        {"ms", ui_fonts.text, unit_size, UI_Color_Text_Dim, 5.f * scale},
+        {ms_text, ui_fonts.numbers, number_size, UI_Color_Text, 14.f * scale},
+        {"FPS", ui_fonts.text, unit_size, UI_Color_Text_Dim, 5.f * scale},
+        {fps_text, ui_fonts.numbers, number_size, UI_Color_Text, 0.f}
+    };
+
+    const float baseline = 37.f * scale;
+    float x = ImGui::GetIO().DisplaySize.x - 23.f * scale;
+    for (const Part& part : parts) {
+        x -= part.font->CalcTextSizeA(part.size, FLT_MAX, 0.f, part.text).x;
+        const float y = baseline - part.font->GetFontBaked(part.size)->Ascent;
+        ui_draw_text_with_shadow(ImGui::GetBackgroundDrawList(), part.font, part.size,
+            {float(int(x + 0.5f)), float(int(y + 0.5f))}, part.color, part.text);
+        x -= part.gap;
+    }
+}
+
+UI_Actions UI::run_imgui()
+{
     UI_Actions actions;
     renderer_changed = false;
-
-    ImGuiIO& io = ImGui::GetIO();
 
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
     if (show_ui) {
+        draw_fps();
+
         const float DISTANCE = 10.0f;
         static int corner = 0;
 
@@ -109,10 +140,18 @@ UI_Actions UI::run_imgui() {
             ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
         }
 
-        if (ImGui::Begin("UI", &show_ui, 
+        ImGui::PushStyleColor(ImGuiCol_Border, UI_Color_Hairline);
+        const bool window_visible = ImGui::Begin("UI", &show_ui,
             (corner != -1 ? ImGuiWindowFlags_NoMove : 0) | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+        ImGui::PopStyleColor();
+
+        if (window_visible) {
+            const ImVec2 window_min = ImGui::GetWindowPos();
+            const ImVec2 window_max = {window_min.x + ImGui::GetWindowSize().x, window_min.y + ImGui::GetWindowSize().y};
+            ui_draw_panel_shadow(ImGui::GetBackgroundDrawList(), window_min, window_max, ImGui::GetStyle().WindowRounding);
+
             ImGui::SeparatorText("Renderer");
             renderer_changed |= ImGui::RadioButton("Direct lighting", &rendering_algorithm, 0);
             ImGui::SameLine();
@@ -144,7 +183,6 @@ UI_Actions UI::run_imgui() {
             }
 
             ImGui::Separator();
-            ImGui::Text("%.1f FPS (%.3f ms/frame)", io.Framerate, 1000.0f / io.Framerate);
             if (ImGui::CollapsingHeader("Diagnostics")) {
                 show_time_scope(frame_time_scope);
                 ImGui::Text("Camera position: %.2f %.2f %.2f", camera_position.x, camera_position.y, camera_position.z);
