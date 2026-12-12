@@ -160,6 +160,7 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     timer_ui = time_keeper.allocate_timer("ui");
     time_keeper.initialize_timers();
     ui.frame_time_scope = timer_frame;
+    ui.create_params();
 }
 
 void YAR::shutdown() {
@@ -362,7 +363,7 @@ void YAR::run_frame()
     }
     ui.camera_position = flying_camera.get_camera_pose().get_column(3);
 
-    if (ui.renderer_changed) {
+    if (ui.param_changed(&ui.rendering_algorithm)) {
         if (ui.rendering_algorithm == 0) {
             direct_lighting_renderer.activate();
         }

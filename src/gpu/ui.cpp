@@ -2,6 +2,7 @@
 #include "ui_draw.h"
 
 #include "gpu/vk.h"
+#include "lib/minilib_platform.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_vulkan.h"
@@ -63,6 +64,67 @@ void UI::set_dpi_scale(float scale)
     ImGui::GetStyle().FontScaleDpi = scale;
 }
 
+static UI_Param toggle_param(const char* label, UI_Param_Group group, bool* value)
+{
+    return {
+        .label = label,
+        .group = group,
+        .type = UI_Param_Type::toggle,
+        .value = value
+    };
+}
+
+static UI_Param choice_param(const char* label, UI_Param_Group group, int* value, const char** options, int option_count)
+{
+    return {
+        .label = label,
+        .group = group,
+        .type = UI_Param_Type::choice,
+        .value = value,
+        .options = options,
+        .option_count = option_count
+    };
+}
+
+static UI_Param number_param(const char* label, UI_Param_Group group, int* value, int min, int max, int step)
+{
+    return {
+        .label = label,
+        .group = group,
+        .type = UI_Param_Type::number,
+        .value = value,
+        .min = min,
+        .max = max,
+        .step = step
+    };
+}
+
+void UI::create_params()
+{
+    // Static because the table keeps the pointer to the names
+    static const char* renderer_names[] = {"Direct lighting", "Path tracing"};
+
+    const int processor_count = int(logical_processor_count());
+
+    params = {
+        choice_param("Renderer", UI_Param_Group::renderer, &rendering_algorithm, renderer_names, int(array_size(renderer_names))),
+        toggle_param("Vertical sync", UI_Param_Group::renderer, &vsync),
+        number_param("Threads", UI_Param_Group::reference, &ref_params.thread_count, 0, processor_count, 1),
+        number_param("Samples per pixel", UI_Param_Group::reference, &ref_params.spp, 1, 65536, 1)
+    };
+}
+
+bool UI::param_changed(const void* value) const
+{
+    for (const UI_Param& param : params) {
+        if (param.value == value) {
+            return param.changed;
+        }
+    }
+    ASSERT(false);
+    return false;
+}
+
 static void show_time_scope(const Vk_Timer* timer)
 {
     ImGui::Text("%s time : %.2f ms", timer->name, timer->duration_ms);
@@ -116,10 +178,40 @@ void UI::draw_fps()
     }
 }
 
+void UI::draw_params(UI_Param_Group group)
+{
+    for (UI_Param& param : params) {
+        if (param.group != group) {
+            continue;
+        }
+        if (param.type == UI_Param_Type::toggle) {
+            param.changed |= ImGui::Checkbox(param.label, (bool*)param.value);
+        }
+        else if (param.type == UI_Param_Type::choice) {
+            for (int i = 0; i < param.option_count; i++) {
+                if (i > 0) {
+                    ImGui::SameLine();
+                }
+                param.changed |= ImGui::RadioButton(param.options[i], (int*)param.value, i);
+            }
+        }
+        else if (param.type == UI_Param_Type::number) {
+            int* value = (int*)param.value;
+            ImGui::SetNextItemWidth(9.f * ImGui::GetFontSize());
+            if (ImGui::InputInt(param.label, value, param.step, 0)) {
+                *value = clamp(*value, param.min, param.max);
+                param.changed = true;
+            }
+        }
+    }
+}
+
 UI_Actions UI::run_imgui()
 {
     UI_Actions actions;
-    renderer_changed = false;
+    for (UI_Param& param : params) {
+        param.changed = false;
+    }
 
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
@@ -153,16 +245,10 @@ UI_Actions UI::run_imgui()
             ui_draw_panel_shadow(ImGui::GetBackgroundDrawList(), window_min, window_max, ImGui::GetStyle().WindowRounding);
 
             ImGui::SeparatorText("Renderer");
-            renderer_changed |= ImGui::RadioButton("Direct lighting", &rendering_algorithm, 0);
-            ImGui::SameLine();
-            renderer_changed |= ImGui::RadioButton("Path tracing", &rendering_algorithm, 1);
-            ImGui::Checkbox("Vertical sync", &vsync);
+            draw_params(UI_Param_Group::renderer);
 
             ImGui::SeparatorText("Reference render");
-            ImGui::PushItemWidth(6.0f * ImGui::GetFontSize());
-            ImGui::InputScalar("Threads", ImGuiDataType_U32, &ref_params.thread_count);
-            ImGui::InputScalar("Samples per pixel", ImGuiDataType_U32, &ref_params.spp);
-            ImGui::PopItemWidth();
+            draw_params(UI_Param_Group::reference);
             ImGui::BeginDisabled(reference_renderer_running || !scene_loaded);
             ImGui::PushStyleColor(ImGuiCol_Button, accent_fill);
             if (ImGui::Button("Render reference image", ImVec2(-FLT_MIN, 0.0f))) {
