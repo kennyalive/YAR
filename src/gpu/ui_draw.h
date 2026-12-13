@@ -4,11 +4,15 @@
 
 constexpr ImU32 UI_Color_Text = IM_COL32(234, 242, 239, 255);
 constexpr ImU32 UI_Color_Text_Dim = IM_COL32(234, 242, 239, 173);
+constexpr ImU32 UI_Color_Text_Faint = IM_COL32(234, 242, 239, 112);
 constexpr ImU32 UI_Color_Hairline = IM_COL32(255, 255, 255, 33);
+constexpr ImU32 UI_Color_Card = IM_COL32(17, 26, 26, 240);
+constexpr ImU32 UI_Color_Accent = IM_COL32(111, 224, 195, 255);
 
 struct UI_Fonts
 {
     ImFont* text = nullptr;
+    ImFont* text_semibold = nullptr;
     ImFont* numbers = nullptr;
 };
 extern UI_Fonts ui_fonts;

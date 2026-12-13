@@ -161,6 +161,7 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     time_keeper.initialize_timers();
     ui.frame_time_scope = timer_frame;
     ui.create_params();
+    ui.create_actions();
 }
 
 void YAR::shutdown() {
@@ -283,10 +284,10 @@ void YAR::load_project(const String& input_file)
     set_window_title(window, input_file);
 
     if (ui.rendering_algorithm == 0) {
-        direct_lighting_renderer.activate();
+        path_tracing_renderer.activate();
     }
     else if (ui.rendering_algorithm == 1) {
-        path_tracing_renderer.activate();
+        direct_lighting_renderer.activate();
     }
 }
 
@@ -314,22 +315,27 @@ void YAR::run_frame()
 
     if (ui.rendering_algorithm == 0) {
         timer_frame->nested_timers = {
-            direct_lighting_renderer.timer_draw,
-            direct_lighting_renderer.timer_tonemap,
-            direct_lighting_renderer.timer_compute_copy,
-            timer_ui
-        };
-    }
-    else if (ui.rendering_algorithm == 1) {
-        timer_frame->nested_timers = {
             path_tracing_renderer.timer_draw,
             path_tracing_renderer.timer_tonemap,
             path_tracing_renderer.timer_compute_copy,
             timer_ui
         };
+        ui.sample_count = path_tracing_renderer.accumulation_index;
+    }
+    else if (ui.rendering_algorithm == 1) {
+        timer_frame->nested_timers = {
+            direct_lighting_renderer.timer_draw,
+            direct_lighting_renderer.timer_tonemap,
+            direct_lighting_renderer.timer_compute_copy,
+            timer_ui
+        };
+        ui.sample_count = 1;
+    }
+    if (!gpu_scene.loaded) {
+        ui.sample_count = 0;
     }
 
-    const UI_Actions ui_actions = ui.run_imgui();
+    ui.run_imgui();
 
     if (last_frame_time == 0.0) { // initialize
         last_frame_time = glfwGetTime();
@@ -365,22 +371,25 @@ void YAR::run_frame()
 
     if (ui.param_changed(&ui.rendering_algorithm)) {
         if (ui.rendering_algorithm == 0) {
-            direct_lighting_renderer.activate();
-        }
-        else if (ui.rendering_algorithm == 1) {
             path_tracing_renderer.activate();
         }
+        else if (ui.rendering_algorithm == 1) {
+            direct_lighting_renderer.activate();
+        }
     }
-    if (ui_actions.reference_render_requested) {
+    if (ui.requests.restart_accumulation) {
+        path_tracing_renderer.accumulation_index = 0;
+    }
+    if (ui.requests.render_reference) {
         start_reference_renderer();
     }
-    if (ui_actions.load_project) {
+    if (ui.requests.load_project) {
         if (scene.type != Scene_Type::none) {
             unload_project();
         }
         load_project(ui.project_file);
     }
-    if (ui_actions.unload_project) {
+    if (ui.requests.unload_project) {
         if (scene.type != Scene_Type::none) {
             unload_project();
         }
@@ -417,10 +426,10 @@ void YAR::draw_frame() {
 
     if (gpu_scene.loaded) {
         if (ui.rendering_algorithm == 0) {
-            direct_lighting_renderer.render(kernels);
+            path_tracing_renderer.render(kernels);
         }
         else if (ui.rendering_algorithm == 1) {
-            path_tracing_renderer.render(kernels);
+            direct_lighting_renderer.render(kernels);
         }
     }
 

@@ -28,6 +28,7 @@ public:
 
     bool vsync_enabled() const { return ui.vsync; }
     void toggle_ui() { ui.show_ui = !ui.show_ui; }
+    void close_card() { ui.close_card(); }
 
     void load_project(const String& input_file);
     void unload_project();

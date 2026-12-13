@@ -34,11 +34,12 @@ static float get_line_height_in_ems(const uint8_t* font_data)
     return float(ascent - descent) / units_per_em;
 }
 
-static ImFont* create_font(const uint8_t* font_data, size_t size, float scale)
+static ImFont* create_font(const uint8_t* font_data, size_t size, float scale, float brightness)
 {
     ImFontConfig config;
     config.FontDataOwnedByAtlas = false;
     config.ExtraSizeScale = scale;
+    config.RasterizerMultiply = brightness;
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF((void*)font_data, int(size), 0.f, &config);
 }
 
@@ -46,6 +47,7 @@ void ui_load_fonts()
 {
     // Static because ImGui keeps the pointer to the font data
     static Array<uint8_t> text_font_data;
+    static Array<uint8_t> text_semibold_font_data;
 
     ASSERT(ImGui::GetIO().Fonts->Fonts.empty());
 
@@ -54,16 +56,26 @@ void ui_load_fonts()
     // as the surrounding text
     float numbers_font_scale = 1.f;
 
+    // Makes the strokes of Segoe UI heavier
+    const float segoe_ui_brightness = 1.5f;
+
     const char* windows_directory = getenv("SystemRoot");
     if (windows_directory && fs_load(path_join(windows_directory, "Fonts/segoeui.ttf"), text_font_data)) {
-        ui_fonts.text = create_font(text_font_data.data(), text_font_data.size(), 1.f);
+        ui_fonts.text = create_font(text_font_data.data(), text_font_data.size(), 1.f, segoe_ui_brightness);
         numbers_font_scale = get_line_height_in_ems(YAR_Numbers_Bold_Font_Data) / get_line_height_in_ems(text_font_data.data());
     }
     else {
         ui_fonts.text = ImGui::GetIO().Fonts->AddFontDefaultVector();
     }
     ImGui::GetIO().FontDefault = ui_fonts.text;
-    ui_fonts.numbers = create_font(YAR_Numbers_Bold_Font_Data, sizeof(YAR_Numbers_Bold_Font_Data), numbers_font_scale);
+
+    if (windows_directory && fs_load(path_join(windows_directory, "Fonts/seguisb.ttf"), text_semibold_font_data)) {
+        ui_fonts.text_semibold = create_font(text_semibold_font_data.data(), text_semibold_font_data.size(), 1.f, segoe_ui_brightness);
+    }
+    else {
+        ui_fonts.text_semibold = ui_fonts.text;
+    }
+    ui_fonts.numbers = create_font(YAR_Numbers_Bold_Font_Data, sizeof(YAR_Numbers_Bold_Font_Data), numbers_font_scale, 1.f);
 }
 
 float ui_scale()

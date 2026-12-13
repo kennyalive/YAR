@@ -90,6 +90,9 @@ static void glfw_key_callback(GLFWwindow* window, int key, int scancode, int act
 {
     if (action == GLFW_PRESS) {
         if (key == GLFW_KEY_ESCAPE) {
+            Window_State* window_state = (Window_State*)glfwGetWindowUserPointer(window);
+            window_state->yar->close_card();
+        } else if (key == GLFW_KEY_Q && mods == GLFW_MOD_CONTROL) {
             glfwSetWindowShouldClose(window, GLFW_TRUE);
         } else if (key == GLFW_KEY_F11 || key == GLFW_KEY_ENTER && mods == GLFW_MOD_ALT) {
             static int last_window_xpos, last_window_ypos;
