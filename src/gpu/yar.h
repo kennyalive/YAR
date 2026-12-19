@@ -29,7 +29,7 @@ public:
     bool vsync_enabled() const { return ui.vsync; }
 
     void load_project(const String& input_file);
-    void unload_project();
+    void unload_project(); // does nothing if no project is loaded
 
     void run_frame();
 

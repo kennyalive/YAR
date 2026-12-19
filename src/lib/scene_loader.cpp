@@ -24,6 +24,14 @@ static void finalize_scene(Scene& scene) {
     scene.lights.update_total_light_count();
 }
 
+bool is_scene_file(const String& input_file)
+{
+    const String_View extension = path_extension(input_file);
+    return string_equals_ignore_case(extension, "pbrt") ||
+           string_equals_ignore_case(extension, "gltf") ||
+           string_equals_ignore_case(extension, "glb");
+}
+
 Scene load_scene(const String& input_file) {
     Scene scene;
     scene.path = input_file;

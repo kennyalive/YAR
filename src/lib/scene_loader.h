@@ -4,6 +4,9 @@
 
 struct String;
 
+// Tells whether the file has the extension of a supported format
+bool is_scene_file(const String& input_file);
+
 // Supported file formats: pbrt, gltf, glb
 Scene load_scene(const String& input_file);
 

@@ -3,6 +3,7 @@
 #include "lib/minilib.h"
 #include "yar.h"
 
+#include "file_dialog.h"
 #include "shaders/shared.slang"
 #include "vk.h"
 
@@ -256,6 +257,23 @@ static void set_window_title(GLFWwindow* window, String_View project_path)
     glfwSetWindowTitle(window, string_concat("YAR - ", name).data());
 }
 
+// Returns the name that the interface shows for the project
+static String_View get_project_name(String_View project_path)
+{
+    // Sketchfab and Bitterli scenes are all named "scene", use the name of the directory in this case
+    String_View name = path_stem(project_path);
+    if (string_equals_ignore_case(name, "scene")) {
+        String_View directory = path_parent(project_path);
+        if (directory.size > 0) {
+            directory.size--; // drop the trailing separator
+        }
+        if (path_filename(directory).size > 0) {
+            name = path_filename(directory);
+        }
+    }
+    return name;
+}
+
 void YAR::load_project(const String& input_file)
 {
     ASSERT(scene.type == Scene_Type::none);
@@ -280,7 +298,7 @@ void YAR::load_project(const String& input_file)
 
     flying_camera.initialize(scene.view_points[0], scene.z_is_up);
     ui.scene_loaded = true;
-    snprintf(ui.project_file, sizeof(ui.project_file), "%s", input_file.data());
+    ui.project_name = get_project_name(input_file);
     set_window_title(window, input_file);
 
     if (ui.rendering_algorithm == 0) {
@@ -293,7 +311,9 @@ void YAR::load_project(const String& input_file)
 
 void YAR::unload_project()
 {
-    ASSERT(scene.type != Scene_Type::none);
+    if (scene.type == Scene_Type::none) {
+        return;
+    }
 
     thread_join(reference_renderer_thread);
     VK_CHECK(vkDeviceWaitIdle(vk.device));
@@ -364,16 +384,15 @@ void YAR::run_frame()
     if (ui.requests.render_reference) {
         start_reference_renderer();
     }
-    if (ui.requests.load_project) {
-        if (scene.type != Scene_Type::none) {
+    if (ui.requests.open_project) {
+        String path;
+        if (show_open_scene_dialog(window, path) && is_scene_file(path)) {
             unload_project();
+            load_project(path);
         }
-        load_project(ui.project_file);
     }
     if (ui.requests.unload_project) {
-        if (scene.type != Scene_Type::none) {
-            unload_project();
-        }
+        unload_project();
     }
     draw_frame();
     frame_index++;

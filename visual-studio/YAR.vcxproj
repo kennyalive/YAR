@@ -100,6 +100,7 @@
     <ClCompile Include="..\src\gpu\acceleration_structure.cpp" />
     <ClCompile Include="..\src\gpu\descriptor_heap_layout.cpp" />
     <ClCompile Include="..\src\gpu\descriptor_heap.cpp" />
+    <ClCompile Include="..\src\gpu\file_dialog.cpp" />
     <ClCompile Include="..\src\gpu\gpu_scene.cpp" />
     <ClCompile Include="..\src\gpu\kernels.cpp" />
     <ClCompile Include="..\src\gpu\kernels\copy_to_swapchain.cpp" />
@@ -120,6 +121,7 @@
     <ClInclude Include="..\src\gpu\acceleration_structure.h" />
     <ClInclude Include="..\src\gpu\descriptor_heap_layout.h" />
     <ClInclude Include="..\src\gpu\descriptor_heap.h" />
+    <ClInclude Include="..\src\gpu\file_dialog.h" />
     <ClInclude Include="..\src\gpu\gpu_scene.h" />
     <ClInclude Include="..\src\gpu\kernels.h" />
     <ClInclude Include="..\src\gpu\kernels\copy_to_swapchain.h" />

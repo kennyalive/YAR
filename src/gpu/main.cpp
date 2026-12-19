@@ -1,6 +1,8 @@
 #include "lib/common.h"
-#include "lib/minilib.h"
 #include "yar.h"
+
+#include "lib/minilib.h"
+#include "lib/scene_loader.h"
 
 #include "glfw/glfw3.h"
 
@@ -113,6 +115,16 @@ static void glfw_key_callback(GLFWwindow* window, int key, int scancode, int act
     }
 }
 
+static void glfw_drop_callback(GLFWwindow* window, int path_count, const char** paths)
+{
+    Window_State* window_state = (Window_State*)glfwGetWindowUserPointer(window);
+    const String path = paths[0];
+    if (is_scene_file(path)) {
+        window_state->yar->unload_project();
+        window_state->yar->load_project(path);
+    }
+}
+
 static void glfw_content_scale_callback(GLFWwindow* window, float xscale, float yscale)
 {
     UI::set_dpi_scale(xscale);
@@ -183,6 +195,7 @@ static int run_realtime_renderer(const Command_Line_Params& params)
     ASSERT(window_state.window != nullptr);
     set_caption_color(window_state.window);
     glfwSetKeyCallback(window_state.window, glfw_key_callback);
+    glfwSetDropCallback(window_state.window, glfw_drop_callback);
 
     YAR yar{};
     yar.initialize(window_state.window, params.gpu_index);

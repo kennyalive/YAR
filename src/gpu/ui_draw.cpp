@@ -124,6 +124,26 @@ static float get_blurred_rect_value(ImVec2 point, ImVec2 rect_min, ImVec2 rect_m
     return x_fraction * y_fraction;
 }
 
+// Fills the bands between consecutive rings of vertices with triangles.
+// The rings are closed and have the same number of points
+static void write_ring_indices(ImDrawList* draw_list, unsigned int first_index, int ring_count, int point_count)
+{
+    for (int ring = 0; ring < ring_count - 1; ring++) {
+        for (int i = 0; i < point_count; i++) {
+            const unsigned int a = first_index + ring * point_count + i;
+            const unsigned int b = first_index + ring * point_count + (i + 1) % point_count;
+            const unsigned int c = a + point_count;
+            const unsigned int d = b + point_count;
+            draw_list->PrimWriteIdx(ImDrawIdx(a));
+            draw_list->PrimWriteIdx(ImDrawIdx(b));
+            draw_list->PrimWriteIdx(ImDrawIdx(d));
+            draw_list->PrimWriteIdx(ImDrawIdx(a));
+            draw_list->PrimWriteIdx(ImDrawIdx(d));
+            draw_list->PrimWriteIdx(ImDrawIdx(c));
+        }
+    }
+}
+
 void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_max, float rounding)
 {
     const float deviation = 25.f * ui_scale();
@@ -192,18 +212,39 @@ void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_
             draw_list->PrimWriteVtx(pos, uv, IM_COL32(0, 0, 0, int(alpha * 255.f + 0.5f)));
         }
     }
-    for (int ring = 0; ring < ring_count - 1; ring++) {
+    write_ring_indices(draw_list, first_index, ring_count, point_count);
+}
+
+void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float deviation, ImU32 color)
+{
+    // The glow is the dot blurred.
+    // A square of the same area stands in for the dot, the blur hides the difference
+    const float half_side = radius * sqrtf(Pi) / 2.f;
+    const ImVec2 square_min = {center.x - half_side, center.y - half_side};
+    const ImVec2 square_max = {center.x + half_side, center.y + half_side};
+
+    // The mesh is made of rings around the center.
+    // The first ring is the center itself, the last one is where the glow fades out
+    const int ring_count = 8;
+    const int point_count = 24;
+    const float extent = radius + 2.5f * deviation;
+    const float opacity = float(color >> IM_COL32_A_SHIFT) / 255.f;
+
+    draw_list->PrimReserve(point_count * (ring_count - 1) * 6, point_count * ring_count);
+    const unsigned int first_index = draw_list->_VtxCurrentIdx;
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+
+    for (int ring = 0; ring < ring_count; ring++) {
+        const float distance = extent * ring / (ring_count - 1);
         for (int i = 0; i < point_count; i++) {
-            const unsigned int a = first_index + ring * point_count + i;
-            const unsigned int b = first_index + ring * point_count + (i + 1) % point_count;
-            const unsigned int c = a + point_count;
-            const unsigned int d = b + point_count;
-            draw_list->PrimWriteIdx(ImDrawIdx(a));
-            draw_list->PrimWriteIdx(ImDrawIdx(b));
-            draw_list->PrimWriteIdx(ImDrawIdx(d));
-            draw_list->PrimWriteIdx(ImDrawIdx(a));
-            draw_list->PrimWriteIdx(ImDrawIdx(d));
-            draw_list->PrimWriteIdx(ImDrawIdx(c));
+            const float angle = Pi2 * i / point_count;
+            const ImVec2 pos = {center.x + distance * cosf(angle), center.y + distance * sinf(angle)};
+            float alpha = 0.f;
+            if (ring != ring_count - 1) {
+                alpha = opacity * get_blurred_rect_value(pos, square_min, square_max, deviation);
+            }
+            draw_list->PrimWriteVtx(pos, uv, (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, int(alpha * 255.f + 0.5f)));
         }
     }
+    write_ring_indices(draw_list, first_index, ring_count, point_count);
 }

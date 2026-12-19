@@ -139,6 +139,8 @@ void UI::create_params()
 void UI::create_actions()
 {
     actions = {
+        {"Open...", UI_Card::project, ImGuiMod_Ctrl | ImGuiKey_O, &requests.open_project},
+        {"Unload", UI_Card::project, ImGuiKey_None, &requests.unload_project},
         {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation},
         {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true}
     };
@@ -172,16 +174,27 @@ static void trigger_action(UI_Action& action)
     }
 }
 
+// Checks that the key was pressed with the modifiers of the chord and no other.
+// Shift is ignored, it speeds up the camera
+static bool is_key_chord_pressed(ImGuiKeyChord key_chord)
+{
+    if (key_chord == ImGuiKey_None) {
+        return false;
+    }
+    const ImGuiKeyChord modifiers = key_chord & ImGuiMod_Mask_;
+    const ImGuiKey key = ImGuiKey(key_chord & ~ImGuiMod_Mask_);
+    return (ImGui::GetIO().KeyMods & ~ImGuiMod_Shift) == modifiers && ImGui::IsKeyPressed(key, false);
+}
+
 void UI::handle_shortcuts()
 {
-    const ImGuiIO& io = ImGui::GetIO();
-    if (io.WantCaptureKeyboard || io.KeyCtrl || io.KeyAlt || io.KeySuper) {
+    if (ImGui::GetIO().WantCaptureKeyboard) {
         return;
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) {
+    if (is_key_chord_pressed(ImGuiKey_F10)) {
         show_ui = !show_ui;
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if (is_key_chord_pressed(ImGuiKey_Escape)) {
         open_card = UI_Card::none;
     }
     for (UI_Param& param : params) {
@@ -189,13 +202,13 @@ void UI::handle_shortcuts()
             continue;
         }
         for (int i = 0; i < param.option_count; i++) {
-            if (ImGui::IsKeyPressed(param.option_keys[i], false)) {
+            if (is_key_chord_pressed(param.option_keys[i])) {
                 set_value(param, i);
             }
         }
     }
     for (UI_Action& action : actions) {
-        if (ImGui::IsKeyPressed(action.key, false)) {
+        if (is_key_chord_pressed(action.key)) {
             trigger_action(action);
         }
     }
@@ -302,16 +315,24 @@ static void draw_spaced_text(ImDrawList* draw_list, ImFont* font, float size, Im
     draw_list->Flags = flags;
 }
 
-static float get_key_box_width(ImGuiKey key)
+// Writes the key chord the way the interface shows it, "Ctrl+O" for example
+static void get_key_chord_name(ImGuiKeyChord key_chord, char* name, size_t size)
+{
+    snprintf(name, size, "%s%s", (key_chord & ImGuiMod_Ctrl) ? "Ctrl+" : "", ImGui::GetKeyName(ImGuiKey(key_chord & ~ImGuiMod_Mask_)));
+}
+
+static float get_key_box_width(ImGuiKeyChord key)
 {
     const float scale = ui_scale();
     const float text_size = float(int(15.4f * scale + 0.5f));
-    return get_text_width(ui_fonts.numbers, text_size, ImGui::GetKeyName(key)) + 12.f * scale;
+    char name[32];
+    get_key_chord_name(key, name, sizeof(name));
+    return get_text_width(ui_fonts.numbers, text_size, name) + 12.f * scale;
 }
 
 // Draws the name of the key in a box.
 // The box ends at the given right edge and is centered at the given height
-static void draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKey key)
+static void draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key)
 {
     const float scale = ui_scale();
     const float text_size = float(int(15.4f * scale + 0.5f));
@@ -323,13 +344,18 @@ static void draw_key_box(ImDrawList* draw_list, float right, float center_y, ImG
     draw_list->AddRectFilled(box_min, box_max, ImGui::GetColorU32(IM_COL32(255, 255, 255, 15)), 4.f * scale);
     draw_list->AddRect(box_min, box_max, ImGui::GetColorU32(UI_Color_Hairline), 4.f * scale);
 
+    char name[32];
+    get_key_chord_name(key, name, sizeof(name));
     const float baseline = get_centered_baseline(box_min.y, box_max.y, text_size);
     draw_text(draw_list, ui_fonts.numbers, text_size, {box_min.x + 6.f * scale, baseline - ui_fonts.numbers->GetFontBaked(text_size)->Ascent},
-        UI_Color_Text_Dim, ImGui::GetKeyName(key));
+        UI_Color_Text_Dim, name);
 }
 
 static const char* get_card_title(UI_Card card)
 {
+    if (card == UI_Card::project) {
+        return "PROJECT";
+    }
     if (card == UI_Card::technique) {
         return "RENDERING TECHNIQUE";
     }
@@ -341,6 +367,15 @@ static const char* get_card_title(UI_Card card)
     }
     ASSERT(false);
     return "";
+}
+
+// Returns the text shown at the bottom of the card, null for a card that has none
+static const char* get_card_note(UI_Card card)
+{
+    if (card == UI_Card::project) {
+        return "Or drop a .gltf or .pbrt file on the window.";
+    }
+    return nullptr;
 }
 
 static int get_snap_value_count(const UI_Param& param)
@@ -414,7 +449,7 @@ void UI::draw_card()
     {
         Row_Type type;
         const char* label;
-        ImGuiKey key;
+        ImGuiKeyChord key; // ImGuiKey_None for a row without a key
         UI_Param* param;
         int option;
         UI_Action* action;
@@ -457,9 +492,12 @@ void UI::draw_card()
     float card_width = 246.5f * scale;
     float card_height = rows_top;
     for (Row& row : rows) {
-        float width = gap;
+        float width = 0.f;
+        if (row.key != ImGuiKey_None) {
+            width += gap + get_key_box_width(row.key);
+        }
         if (row.type == Row_Type::primary_action) {
-            width += get_text_width(ui_fonts.text_semibold, text_size, row.label) + get_key_box_width(row.key) + 2.f * button_padding;
+            width += get_text_width(ui_fonts.text_semibold, text_size, row.label) + 2.f * button_padding;
             card_height += button_margin;
             row.height = button_height;
         }
@@ -467,10 +505,7 @@ void UI::draw_card()
             width += get_text_width(ui_fonts.text, text_size, row.label) + 2.f * row_padding;
             if (row.type == Row_Type::number) {
                 snprintf(number_text, sizeof(number_text), "%d", *(int*)row.param->value);
-                width += get_text_width(ui_fonts.numbers, text_size, number_text);
-            }
-            else {
-                width += get_key_box_width(row.key);
+                width += gap + get_text_width(ui_fonts.numbers, text_size, number_text);
             }
             if (row.type == Row_Type::option) {
                 width += marker_size + gap;
@@ -480,6 +515,17 @@ void UI::draw_card()
         row.top = card_height;
         card_height += row.height;
         card_width = max(card_width, width + 2.f * card_padding);
+    }
+
+    // The note is a line of small text below the rows
+    const char* note = get_card_note(open_card);
+    const float note_size = float(int(16.4f * scale + 0.5f));
+    const float note_margin = 8.f * scale;
+    float note_top = 0.f;
+    if (note) {
+        note_top = card_height + 4.7f * scale;
+        card_height = note_top + note_size + 4.3f * scale;
+        card_width = max(card_width, get_text_width(ui_fonts.text, note_size, note) + 2.f * (note_margin + card_padding));
     }
     card_width = float(int(card_width + 0.5f));
     card_height = float(int(card_height + card_padding + 0.5f));
@@ -543,7 +589,9 @@ void UI::draw_card()
 
             draw_text(draw_list, ui_fonts.text_semibold, text_size,
                 {row_min.x + button_padding, baseline - ui_fonts.text_semibold->GetFontBaked(text_size)->Ascent}, UI_Color_Reference, row.label);
-            draw_key_box(draw_list, row_max.x - button_padding, center_y, row.key);
+            if (row.key != ImGuiKey_None) {
+                draw_key_box(draw_list, row_max.x - button_padding, center_y, row.key);
+            }
         }
         else {
             if (hovered || (pressed && row.type == Row_Type::number)) {
@@ -557,6 +605,7 @@ void UI::draw_card()
                 }
                 const ImVec2 marker_center = {x + marker_size / 2.f, center_y};
                 if (*(int*)row.param->value == row.option) {
+                    ui_draw_glow(draw_list, marker_center, marker_size / 2.f, 4.35f * scale, ImGui::GetColorU32(UI_Color_Accent, 0.6f));
                     draw_list->AddCircleFilled(marker_center, marker_size / 2.f, UI_Color_Accent);
                 }
                 else {
@@ -601,11 +650,14 @@ void UI::draw_card()
                 trigger_action(*row.action);
             }
             draw_text(draw_list, ui_fonts.text, text_size, {x, baseline - ui_fonts.text->GetFontBaked(text_size)->Ascent}, UI_Color_Text, row.label);
-            if (row.type != Row_Type::number) {
+            if (row.key != ImGuiKey_None) {
                 draw_key_box(draw_list, row_max.x - row_padding, center_y, row.key);
             }
         }
         ImGui::EndDisabled();
+    }
+    if (note) {
+        draw_text(draw_list, ui_fonts.text, note_size, {card_min.x + card_padding + note_margin, card_min.y + note_top}, UI_Color_Text_Faint, note);
     }
     ImGui::End();
 }
@@ -626,22 +678,34 @@ void UI::draw_dock()
 
     struct Item
     {
-        UI_Card card;
+        UI_Card card; // opened by a click
+        bool* requested; // field of UI_Requests set by a click, for an item that has no card
         const char* text;
         ImFont* font;
         const char* unit; // faint text after the main text, can be null
         ImU32 color;
+        bool dot; // a glowing dot is drawn before the text
         bool separated; // a separator is drawn before the item
     };
-    const Item items[] = {
-        {UI_Card::technique, renderer_names[rendering_algorithm], ui_fonts.text_semibold, nullptr, UI_Color_Text, false},
-        {UI_Card::sampling, sample_count_text, ui_fonts.numbers, "spp", UI_Color_Text, false},
-        {UI_Card::reference, "Reference", ui_fonts.text_semibold, nullptr, reference_renderer_running ? UI_Color_Reference : UI_Color_Text, true}
-    };
+    Item items[4];
+    int item_count = 0;
+    if (scene_loaded) {
+        items[item_count++] = {.card = UI_Card::project, .text = project_name.data(), .font = ui_fonts.text_semibold, .color = UI_Color_Text, .dot = true};
+        items[item_count++] = {.card = UI_Card::technique, .text = renderer_names[rendering_algorithm], .font = ui_fonts.text_semibold, .color = UI_Color_Text};
+        items[item_count++] = {.card = UI_Card::sampling, .text = sample_count_text, .font = ui_fonts.numbers, .unit = "spp", .color = UI_Color_Text};
+        items[item_count++] = {.card = UI_Card::reference, .text = "Reference", .font = ui_fonts.text_semibold,
+            .color = reference_renderer_running ? UI_Color_Reference : UI_Color_Text, .separated = true};
+    }
+    else {
+        // The dock of a window without a scene only offers to open one
+        items[item_count++] = {.requested = &requests.open_project, .text = "Open...", .font = ui_fonts.text_semibold, .color = UI_Color_Text};
+    }
 
     const float height = float(int(33.f * scale + 0.5f));
     const float padding = 12.f * scale;
     const float item_gap = float(int(2.f * scale + 0.5f));
+    const float dot_size = 7.25f * scale;
+    const float dot_gap = 6.5f * scale;
     const float unit_gap = 6.5f * scale;
     const float separator_margin = 4.35f * scale;
     const float separator_width = max(1.f, float(int(scale)));
@@ -653,12 +717,15 @@ void UI::draw_dock()
     float widths[array_size(items)];
     float separator_x = 0.f;
     float x = dock_min.x;
-    for (size_t i = 0; i < array_size(items); i++) {
+    for (int i = 0; i < item_count; i++) {
         if (items[i].separated) {
             separator_x = float(int(x + separator_margin + 0.5f));
             x = separator_x + separator_width + separator_margin + item_gap;
         }
         float width = 2.f * padding + get_text_width(items[i].font, text_size, items[i].text);
+        if (items[i].dot) {
+            width += dot_size + dot_gap;
+        }
         if (items[i].unit) {
             width += unit_gap + get_text_width(ui_fonts.text, unit_size, items[i].unit);
         }
@@ -679,17 +746,23 @@ void UI::draw_dock()
     const float baseline = get_centered_baseline(dock_min.y, dock_min.y + height, text_size);
 
     const float separator_y = dock_min.y + float(int((height - separator_height) / 2.f + 0.5f));
-    draw_list->AddRectFilled({separator_x, separator_y}, {separator_x + separator_width, separator_y + separator_height}, UI_Color_Hairline);
 
-    for (size_t i = 0; i < array_size(items); i++) {
+    for (int i = 0; i < item_count; i++) {
         const Item& item = items[i];
         const ImVec2 item_min = {lefts[i], dock_min.y};
         const ImVec2 item_max = {lefts[i] + widths[i], dock_min.y + height};
 
+        if (item.separated) {
+            draw_list->AddRectFilled({separator_x, separator_y}, {separator_x + separator_width, separator_y + separator_height}, UI_Color_Hairline);
+        }
+
         ImGui::SetCursorScreenPos(item_min);
-        ImGui::PushID(int(i));
+        ImGui::PushID(i);
         if (ImGui::InvisibleButton("item", {widths[i], height})) {
-            if (open_card == item.card) {
+            if (item.card == UI_Card::none) {
+                *item.requested = true;
+            }
+            else if (open_card == item.card) {
                 open_card = UI_Card::none;
             }
             else {
@@ -698,11 +771,18 @@ void UI::draw_dock()
             }
         }
         ImGui::PopID();
-        if (ImGui::IsItemHovered() || open_card == item.card) {
+        const bool card_open = item.card != UI_Card::none && open_card == item.card;
+        if (ImGui::IsItemHovered() || card_open) {
             draw_list->AddRectFilled(item_min, item_max, IM_COL32(255, 255, 255, 28), height / 2.f);
         }
 
         float text_x = item_min.x + padding;
+        if (item.dot) {
+            const ImVec2 dot_center = {text_x + dot_size / 2.f, (item_min.y + item_max.y) / 2.f};
+            ui_draw_glow(draw_list, dot_center, dot_size / 2.f, 5.f * scale, ImGui::GetColorU32(UI_Color_Accent, 0.7f));
+            draw_list->AddCircleFilled(dot_center, dot_size / 2.f, UI_Color_Accent);
+            text_x += dot_size + dot_gap;
+        }
         ui_draw_text_with_shadow(draw_list, item.font, text_size,
             {float(int(text_x + 0.5f)), baseline - item.font->GetFontBaked(text_size)->Ascent}, item.color, item.text);
         if (item.unit) {
@@ -725,6 +805,11 @@ void UI::run_imgui()
         param.changed = false;
     }
     can_render_reference = scene_loaded && !reference_renderer_running;
+
+    // Without a scene the dock has no item that opens a card
+    if (!scene_loaded) {
+        open_card = UI_Card::none;
+    }
 
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
@@ -762,17 +847,6 @@ void UI::run_imgui()
 
             ImGui::SeparatorText("Display");
             draw_params(UI_Card::display);
-
-            ImGui::SeparatorText("Project file");
-            ImGui::SetNextItemWidth(16.f * ImGui::GetFontSize());
-            ImGui::InputText("##Project file", project_file, sizeof(project_file));
-            if (ImGui::Button("Load")) {
-                requests.load_project = true;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Unload")) {
-                requests.unload_project = true;
-            }
 
             ImGui::Separator();
             if (ImGui::CollapsingHeader("Diagnostics")) {

@@ -30,3 +30,7 @@ void ui_draw_text_with_shadow(ImDrawList* draw_list, ImFont* font, float size, I
 
 // Draws the outer shadow of the panel
 void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_max, float rounding);
+
+// Draws the glow of a dot, which is the dot blurred with the given deviation.
+// The alpha of the color sets the strength of the glow
+void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float deviation, ImU32 color);

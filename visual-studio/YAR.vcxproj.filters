@@ -24,6 +24,7 @@
     </ClCompile>
     <ClCompile Include="..\src\gpu\ui.cpp" />
     <ClCompile Include="..\src\gpu\ui_draw.cpp" />
+    <ClCompile Include="..\src\gpu\file_dialog.cpp" />
     <ClCompile Include="..\src\gpu\gpu_scene.cpp" />
     <ClCompile Include="..\src\gpu\kernels.cpp" />
     <ClCompile Include="..\src\gpu\renderers\direct_lighting_renderer.cpp">
@@ -56,6 +57,7 @@
     </ClInclude>
     <ClInclude Include="..\src\gpu\ui.h" />
     <ClInclude Include="..\src\gpu\ui_draw.h" />
+    <ClInclude Include="..\src\gpu\file_dialog.h" />
     <ClInclude Include="..\src\gpu\gpu_scene.h" />
     <ClInclude Include="..\src\gpu\kernels.h" />
     <ClInclude Include="..\src\gpu\renderers\direct_lighting_renderer.h">

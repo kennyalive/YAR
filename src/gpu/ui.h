@@ -6,11 +6,12 @@
 
 struct Vk_Timer;
 enum ImGuiKey : int;
+using ImGuiKeyChord = int;
 
 // Operations requested by the user in the current frame
 struct UI_Requests
 {
-    bool load_project = false;
+    bool open_project = false;
     bool unload_project = false;
     bool restart_accumulation = false;
     bool render_reference = false;
@@ -21,6 +22,7 @@ struct UI_Requests
 enum class UI_Card
 {
     none,
+    project,
     technique,
     sampling,
     display,
@@ -70,7 +72,7 @@ struct UI_Action
 {
     const char* label;
     UI_Card card;
-    ImGuiKey key;
+    ImGuiKeyChord key; // ImGuiKey_None for an action without a key
 
     // Points to the field of UI_Requests that is set when the user triggers the action
     bool* requested;
@@ -111,7 +113,7 @@ struct UI
 
     // Externally provide state displayed or used by the UI.
     bool scene_loaded = false;
-    char project_file[1024] = {};
+    String project_name;
     bool reference_renderer_running = false;
     const Vk_Timer* frame_time_scope = nullptr;
     Vector3 camera_position;
