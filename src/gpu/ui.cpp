@@ -142,11 +142,6 @@ bool UI::param_changed(const void* value) const
     return false;
 }
 
-void UI::close_card()
-{
-    open_card = UI_Card::none;
-}
-
 static void select_option(UI_Param& param, int option)
 {
     int* value = (int*)param.value;
@@ -161,6 +156,12 @@ void UI::handle_shortcuts()
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantCaptureKeyboard || io.KeyCtrl || io.KeyAlt || io.KeySuper) {
         return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) {
+        show_ui = !show_ui;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        open_card = UI_Card::none;
     }
     for (UI_Param& param : params) {
         if (param.type != UI_Param_Type::choice) {

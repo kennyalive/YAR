@@ -27,8 +27,6 @@ public:
     void recreate_swapchain();
 
     bool vsync_enabled() const { return ui.vsync; }
-    void toggle_ui() { ui.show_ui = !ui.show_ui; }
-    void close_card() { ui.close_card(); }
 
     void load_project(const String& input_file);
     void unload_project();
@@ -45,6 +43,7 @@ private:
     void write_resolution_dependent_descriptors();
     void write_common_descriptors();
 
+    void handle_keys();
     void draw_frame();
     void draw_imgui();
 

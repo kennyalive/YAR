@@ -336,6 +336,7 @@ void YAR::run_frame()
     }
 
     ui.run_imgui();
+    handle_keys();
 
     if (last_frame_time == 0.0) { // initialize
         last_frame_time = glfwGetTime();
@@ -343,26 +344,6 @@ void YAR::run_frame()
     double current_time = glfwGetTime();
     double dt = current_time - last_frame_time;
     last_frame_time = current_time;
-
-    if (!ImGui::GetIO().WantCaptureKeyboard) {
-        if (ImGui::IsKeyDown(ImGuiKey_F1)) {
-            Matrix3x4 camera_pose = flying_camera.get_camera_pose();
-            Scoped_File f = fs_open("camera.txt", "w");
-            if (!f) {
-                error("Failed to open camera.txt");
-            }
-
-            for (int i = 0; i < 3; i++) {
-                fprintf(f, "%f, %f, %f, %f,\n", camera_pose.a[i][0], camera_pose.a[i][1], camera_pose.a[i][2], camera_pose.a[i][3]);
-            }
-            fprintf(f, "\n");
-
-            Vector3 from, to, up;
-            get_pbrt_lookat_from_camera_pose(camera_pose, scene.z_is_up, from, to, up);
-            fprintf(f, "pbrt: LookAt %f %f %f  %f %f %f  %f %f %f\n",
-                from.x, from.y, from.z, to.x, to.y, to.z, up.x, up.y, up.z);
-        }
-    }
 
     if (flying_camera.update(dt)) {
         path_tracing_renderer.on_camera_changed();
@@ -396,6 +377,30 @@ void YAR::run_frame()
     }
     draw_frame();
     frame_index++;
+}
+
+void YAR::handle_keys()
+{
+    if (ImGui::GetIO().WantCaptureKeyboard) {
+        return;
+    }
+    if (ImGui::IsKeyDown(ImGuiKey_F1)) {
+        Matrix3x4 camera_pose = flying_camera.get_camera_pose();
+        Scoped_File f = fs_open("camera.txt", "w");
+        if (!f) {
+            error("Failed to open camera.txt");
+        }
+
+        for (int i = 0; i < 3; i++) {
+            fprintf(f, "%f, %f, %f, %f,\n", camera_pose.a[i][0], camera_pose.a[i][1], camera_pose.a[i][2], camera_pose.a[i][3]);
+        }
+        fprintf(f, "\n");
+
+        Vector3 from, to, up;
+        get_pbrt_lookat_from_camera_pose(camera_pose, scene.z_is_up, from, to, up);
+        fprintf(f, "pbrt: LookAt %f %f %f  %f %f %f  %f %f %f\n",
+            from.x, from.y, from.z, to.x, to.y, to.z, up.x, up.y, up.z);
+    }
 }
 
 void YAR::draw_frame() {

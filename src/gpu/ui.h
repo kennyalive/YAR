@@ -78,7 +78,6 @@ struct UI
     void create_params();
     void create_actions();
     bool param_changed(const void* value) const;
-    void close_card();
     void handle_shortcuts();
 
     void draw_fps();
