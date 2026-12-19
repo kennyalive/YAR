@@ -45,12 +45,18 @@ struct UI_Param
     // The value is a bool for a toggle and an int for a choice and a number
     void* value;
 
-    // number
+    // Number
+    //
+    // A drag moves the number through its snap values.
+    // They are the whole numbers from min to max, or the list when it is set.
+    // The variable can hold any other value
     int min;
     int max;
-    int step;
+    const int* snap_values; // in rising order
+    int snap_value_count;
+    int default_value;
 
-    // choice
+    // Choice
     const char** options;
     const ImGuiKey* option_keys;
     int option_count;
@@ -68,6 +74,17 @@ struct UI_Action
 
     // Points to the field of UI_Requests that is set when the user triggers the action
     bool* requested;
+
+    // Points to the flag that tells whether the action is enabled now.
+    // Null for an action that is always enabled
+    const bool* enabled;
+
+    bool primary; // drawn as the main button of its card
+
+    bool is_enabled() const
+    {
+        return enabled ? *enabled : true;
+    }
 };
 
 struct UI
@@ -109,9 +126,13 @@ struct UI
     Array<UI_Param> params;
     Array<UI_Action> actions;
     UI_Requests requests;
+    bool can_render_reference = false;
 
     UI_Card open_card = UI_Card::none;
     Vector2 open_card_anchor; // the card is centered under this point
+
+    // The value that the dragged number had when the drag began
+    int drag_start_value = 0;
 
     float displayed_fps = 0.f;
     double fps_refresh_time = -1.0;

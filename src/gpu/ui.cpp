@@ -2,7 +2,6 @@
 #include "ui_draw.h"
 
 #include "gpu/vk.h"
-#include "lib/minilib_platform.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_vulkan.h"
@@ -12,6 +11,8 @@ static const ImVec4 accent_fill(0.10f, 0.35f, 0.32f, 1.0f);
 
 static const char* renderer_names[] = {"Path tracing", "Direct lighting"};
 static const ImGuiKey renderer_keys[] = {ImGuiKey_1, ImGuiKey_2};
+
+static const int reference_sample_counts[] = {1, 4, 16, 64, 256, 1024, 4096};
 
 static const ImGuiWindowFlags overlay_window_flags =
     ImGuiWindowFlags_NoDecoration |
@@ -99,7 +100,8 @@ static UI_Param choice_param(const char* label, UI_Card card, int* value, const 
     };
 }
 
-static UI_Param number_param(const char* label, UI_Card card, int* value, int min, int max, int step)
+// The value the number has when the parameter is created becomes its default
+static UI_Param number_param(const char* label, UI_Card card, int* value, int min, int max)
 {
     return {
         .label = label,
@@ -108,26 +110,37 @@ static UI_Param number_param(const char* label, UI_Card card, int* value, int mi
         .value = value,
         .min = min,
         .max = max,
-        .step = step
+        .default_value = *value
+    };
+}
+
+static UI_Param number_param(const char* label, UI_Card card, int* value, const int* snap_values, int snap_value_count)
+{
+    return {
+        .label = label,
+        .card = card,
+        .type = UI_Param_Type::number,
+        .value = value,
+        .snap_values = snap_values,
+        .snap_value_count = snap_value_count,
+        .default_value = *value
     };
 }
 
 void UI::create_params()
 {
-    const int processor_count = int(logical_processor_count());
-
     params = {
         choice_param("Renderer", UI_Card::technique, &rendering_algorithm, renderer_names, renderer_keys, int(array_size(renderer_names))),
         toggle_param("Vertical sync", UI_Card::display, &vsync),
-        number_param("Threads", UI_Card::reference, &ref_params.thread_count, 0, processor_count, 1),
-        number_param("Samples per pixel", UI_Card::reference, &ref_params.spp, 1, 65536, 1)
+        number_param("Samples per pixel", UI_Card::reference, &ref_params.spp, reference_sample_counts, int(array_size(reference_sample_counts)))
     };
 }
 
 void UI::create_actions()
 {
     actions = {
-        {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation}
+        {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation},
+        {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true}
     };
 }
 
@@ -142,12 +155,20 @@ bool UI::param_changed(const void* value) const
     return false;
 }
 
-static void select_option(UI_Param& param, int option)
+// Sets the value of a choice or a number
+static void set_value(UI_Param& param, int new_value)
 {
     int* value = (int*)param.value;
-    if (*value != option) {
-        *value = option;
+    if (*value != new_value) {
+        *value = new_value;
         param.changed = true;
+    }
+}
+
+static void trigger_action(UI_Action& action)
+{
+    if (action.is_enabled()) {
+        *action.requested = true;
     }
 }
 
@@ -169,13 +190,13 @@ void UI::handle_shortcuts()
         }
         for (int i = 0; i < param.option_count; i++) {
             if (ImGui::IsKeyPressed(param.option_keys[i], false)) {
-                select_option(param, i);
+                set_value(param, i);
             }
         }
     }
     for (UI_Action& action : actions) {
         if (ImGui::IsKeyPressed(action.key, false)) {
-            *action.requested = true;
+            trigger_action(action);
         }
     }
 }
@@ -242,14 +263,6 @@ void UI::draw_params(UI_Card card)
         if (param.type == UI_Param_Type::toggle) {
             param.changed |= ImGui::Checkbox(param.label, (bool*)param.value);
         }
-        else if (param.type == UI_Param_Type::number) {
-            int* value = (int*)param.value;
-            ImGui::SetNextItemWidth(9.f * ImGui::GetFontSize());
-            if (ImGui::InputInt(param.label, value, param.step, 0)) {
-                *value = clamp(*value, param.min, param.max);
-                param.changed = true;
-            }
-        }
     }
 }
 
@@ -266,10 +279,11 @@ static float get_centered_baseline(float min_y, float max_y, float size)
     return float(int((min_y + max_y + cap_height) / 2.f + 0.5f));
 }
 
-// Draws the text at the nearest whole pixel
+// Draws the text at the nearest whole pixel.
+// The text is dimmed between BeginDisabled and EndDisabled
 static void draw_text(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text)
 {
-    draw_list->AddText(font, size, {float(int(pos.x + 0.5f)), float(int(pos.y + 0.5f))}, color, text);
+    draw_list->AddText(font, size, {float(int(pos.x + 0.5f)), float(int(pos.y + 0.5f))}, ImGui::GetColorU32(color), text);
 }
 
 // Draws the text with extra distance between the characters
@@ -306,8 +320,8 @@ static void draw_key_box(ImDrawList* draw_list, float right, float center_y, ImG
 
     const ImVec2 box_min = {float(int(right - width + 0.5f)), float(int(center_y - height / 2.f + 0.5f))};
     const ImVec2 box_max = {box_min.x + width, box_min.y + height};
-    draw_list->AddRectFilled(box_min, box_max, IM_COL32(255, 255, 255, 15), 4.f * scale);
-    draw_list->AddRect(box_min, box_max, UI_Color_Hairline, 4.f * scale);
+    draw_list->AddRectFilled(box_min, box_max, ImGui::GetColorU32(IM_COL32(255, 255, 255, 15)), 4.f * scale);
+    draw_list->AddRect(box_min, box_max, ImGui::GetColorU32(UI_Color_Hairline), 4.f * scale);
 
     const float baseline = get_centered_baseline(box_min.y, box_max.y, text_size);
     draw_text(draw_list, ui_fonts.numbers, text_size, {box_min.x + 6.f * scale, baseline - ui_fonts.numbers->GetFontBaked(text_size)->Ascent},
@@ -322,8 +336,65 @@ static const char* get_card_title(UI_Card card)
     if (card == UI_Card::sampling) {
         return "SAMPLING";
     }
+    if (card == UI_Card::reference) {
+        return "CPU REFERENCE";
+    }
     ASSERT(false);
     return "";
+}
+
+static int get_snap_value_count(const UI_Param& param)
+{
+    return param.snap_values ? param.snap_value_count : param.max - param.min + 1;
+}
+
+static int get_snap_value(const UI_Param& param, int index)
+{
+    return param.snap_values ? param.snap_values[index] : param.min + index;
+}
+
+// Returns how many snap values are smaller than the given value
+static int count_snap_values_below(const UI_Param& param, int value)
+{
+    if (!param.snap_values) {
+        return clamp(value - param.min, 0, param.max - param.min + 1);
+    }
+    int count = 0;
+    while (count < param.snap_value_count && param.snap_values[count] < value) {
+        count++;
+    }
+    return count;
+}
+
+// Returns the place of the value among the snap values, counted from the first one.
+// A value between two snap values gets a place between theirs
+static float get_snap_position(const UI_Param& param, int value)
+{
+    const int last = get_snap_value_count(param) - 1;
+    const int above = count_snap_values_below(param, value);
+    if (above == 0) {
+        return 0.f;
+    }
+    if (above > last) {
+        return float(last);
+    }
+    const int low = get_snap_value(param, above - 1);
+    const int high = get_snap_value(param, above);
+    return float(above - 1) + float(value - low) / float(high - low);
+}
+
+// Returns the value that a drag reaches after the given number of steps.
+// A start value between two snap values goes to the next one in that direction
+static int get_dragged_value(const UI_Param& param, int start_value, int steps)
+{
+    if (steps == 0) {
+        return start_value;
+    }
+    // The snap values next to the start value, the same one when it is a snap value
+    const int above = count_snap_values_below(param, start_value);
+    const int below = count_snap_values_below(param, start_value + 1) - 1;
+    const int index = (steps > 0 ? below : above) + steps;
+    return get_snap_value(param, clamp(index, 0, get_snap_value_count(param) - 1));
 }
 
 void UI::draw_card()
@@ -332,25 +403,41 @@ void UI::draw_card()
     const float text_size = float(int(19.3f * scale + 0.5f));
     const float title_size = float(int(15.f * scale + 0.5f));
 
+    enum class Row_Type
+    {
+        option, // one option of a choice
+        number,
+        action,
+        primary_action
+    };
     struct Row
     {
+        Row_Type type;
         const char* label;
         ImGuiKey key;
-        UI_Param* param; // set for an option of a choice
+        UI_Param* param;
         int option;
-        UI_Action* action; // set for an action
+        UI_Action* action;
+        float top; // distance from the top of the card
+        float height;
     };
     Array<Row> rows;
     for (UI_Param& param : params) {
-        if (param.card == open_card && param.type == UI_Param_Type::choice) {
+        if (param.card != open_card) {
+            continue;
+        }
+        if (param.type == UI_Param_Type::choice) {
             for (int i = 0; i < param.option_count; i++) {
-                rows.add({param.options[i], param.option_keys[i], &param, i, nullptr});
+                rows.add({Row_Type::option, param.options[i], param.option_keys[i], &param, i});
             }
+        }
+        else if (param.type == UI_Param_Type::number) {
+            rows.add({Row_Type::number, param.label, ImGuiKey_None, &param});
         }
     }
     for (UI_Action& action : actions) {
         if (action.card == open_card) {
-            rows.add({action.label, action.key, nullptr, 0, &action});
+            rows.add({action.primary ? Row_Type::primary_action : Row_Type::action, action.label, action.key, nullptr, 0, &action});
         }
     }
 
@@ -358,19 +445,44 @@ void UI::draw_card()
     const float rows_top = float(int(30.5f * scale + 0.5f));
     const float row_height = float(int(33.f * scale + 0.5f));
     const float row_padding = 9.5f * scale;
+    const float row_rounding = 9.f * scale;
     const float marker_size = 8.f * scale;
     const float gap = 10.f * scale;
+    const float button_height = float(int(37.7f * scale + 0.5f));
+    const float button_margin = float(int(5.f * scale + 0.5f));
+    const float button_padding = 11.6f * scale;
+    const float button_rounding = 9.4f * scale;
 
+    char number_text[16];
     float card_width = 246.5f * scale;
-    for (const Row& row : rows) {
-        float width = get_text_width(ui_fonts.text, text_size, row.label) + gap + get_key_box_width(row.key);
-        if (row.param) {
-            width += marker_size + gap;
+    float card_height = rows_top;
+    for (Row& row : rows) {
+        float width = gap;
+        if (row.type == Row_Type::primary_action) {
+            width += get_text_width(ui_fonts.text_semibold, text_size, row.label) + get_key_box_width(row.key) + 2.f * button_padding;
+            card_height += button_margin;
+            row.height = button_height;
         }
-        card_width = max(card_width, width + 2.f * (row_padding + card_padding));
+        else {
+            width += get_text_width(ui_fonts.text, text_size, row.label) + 2.f * row_padding;
+            if (row.type == Row_Type::number) {
+                snprintf(number_text, sizeof(number_text), "%d", *(int*)row.param->value);
+                width += get_text_width(ui_fonts.numbers, text_size, number_text);
+            }
+            else {
+                width += get_key_box_width(row.key);
+            }
+            if (row.type == Row_Type::option) {
+                width += marker_size + gap;
+            }
+            row.height = row_height;
+        }
+        row.top = card_height;
+        card_height += row.height;
+        card_width = max(card_width, width + 2.f * card_padding);
     }
     card_width = float(int(card_width + 0.5f));
-    const float card_height = float(int(rows_top + rows.size() * row_height + card_padding + 0.5f));
+    card_height = float(int(card_height + card_padding + 0.5f));
 
     // The card is centered under the anchor and kept inside the window
     const float margin = 8.f * scale;
@@ -402,38 +514,98 @@ void UI::draw_card()
 
     for (size_t i = 0; i < rows.size(); i++) {
         const Row& row = rows[i];
-        const ImVec2 row_min = {card_min.x + card_padding, card_min.y + rows_top + i * row_height};
-        const ImVec2 row_max = {card_max.x - card_padding, row_min.y + row_height};
+        const ImVec2 row_min = {card_min.x + card_padding, card_min.y + row.top};
+        const ImVec2 row_max = {card_max.x - card_padding, row_min.y + row.height};
+        const float row_width = row_max.x - row_min.x;
         const float center_y = (row_min.y + row_max.y) / 2.f;
+        const float baseline = get_centered_baseline(row_min.y, row_max.y, text_size);
+
+        // The row of an action that is not enabled ignores the mouse and is drawn dimmed
+        ImGui::BeginDisabled(row.action && !row.action->is_enabled());
 
         ImGui::SetCursorScreenPos(row_min);
         ImGui::PushID(int(i));
-        const bool clicked = ImGui::InvisibleButton("row", {row_max.x - row_min.x, row_height});
+        const bool clicked = ImGui::InvisibleButton("row", {row_width, row.height});
         ImGui::PopID();
-        if (ImGui::IsItemHovered()) {
-            draw_list->AddRectFilled(row_min, row_max, IM_COL32(255, 255, 255, 18), 9.f * scale);
-        }
+        const bool hovered = ImGui::IsItemHovered();
+        const bool pressed = ImGui::IsItemActive();
 
-        float x = row_min.x + row_padding;
-        if (row.param) {
+        if (row.type == Row_Type::primary_action) {
             if (clicked) {
-                select_option(*row.param, row.option);
+                trigger_action(*row.action);
             }
-            const ImVec2 marker_center = {x + marker_size / 2.f, center_y};
-            if (*(int*)row.param->value == row.option) {
-                draw_list->AddCircleFilled(marker_center, marker_size / 2.f, UI_Color_Accent);
-            }
-            else {
-                draw_list->AddCircle(marker_center, (marker_size - scale) / 2.f, UI_Color_Text_Faint, 0, scale);
-            }
-            x += marker_size + gap;
+            draw_list->AddRectFilled(row_min, row_max, ImGui::GetColorU32(UI_Color_Reference, hovered ? 0.24f : 0.16f), button_rounding);
+
+            // The outline is as thick as the scale and lies inside of the button
+            const float inset = (scale - 1.f) / 2.f;
+            draw_list->AddRect({row_min.x + inset, row_min.y + inset}, {row_max.x - inset, row_max.y - inset},
+                ImGui::GetColorU32(UI_Color_Reference, 0.38f), button_rounding - inset, 0, scale);
+
+            draw_text(draw_list, ui_fonts.text_semibold, text_size,
+                {row_min.x + button_padding, baseline - ui_fonts.text_semibold->GetFontBaked(text_size)->Ascent}, UI_Color_Reference, row.label);
+            draw_key_box(draw_list, row_max.x - button_padding, center_y, row.key);
         }
-        else if (clicked) {
-            *row.action->requested = true;
+        else {
+            if (hovered || (pressed && row.type == Row_Type::number)) {
+                draw_list->AddRectFilled(row_min, row_max, IM_COL32(255, 255, 255, 18), row_rounding);
+            }
+
+            float x = row_min.x + row_padding;
+            if (row.type == Row_Type::option) {
+                if (clicked) {
+                    set_value(*row.param, row.option);
+                }
+                const ImVec2 marker_center = {x + marker_size / 2.f, center_y};
+                if (*(int*)row.param->value == row.option) {
+                    draw_list->AddCircleFilled(marker_center, marker_size / 2.f, UI_Color_Accent);
+                }
+                else {
+                    draw_list->AddCircle(marker_center, (marker_size - scale) / 2.f, UI_Color_Text_Faint, 0, scale);
+                }
+                x += marker_size + gap;
+            }
+            else if (row.type == Row_Type::number) {
+                UI_Param& param = *row.param;
+
+                // The number changes while the mouse drags the row sideways
+                const float drag_threshold = 3.f * scale;
+                const float step_width = 34.f * scale;
+                if (ImGui::IsItemActivated()) {
+                    drag_start_value = *(int*)param.value;
+                }
+                if (pressed && ImGui::IsMouseDragging(ImGuiMouseButton_Left, drag_threshold)) {
+                    const float steps = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, drag_threshold).x / step_width;
+                    set_value(param, get_dragged_value(param, drag_start_value, int(steps + (steps < 0.f ? -0.5f : 0.5f))));
+                }
+                if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    set_value(param, param.default_value);
+                    drag_start_value = param.default_value;
+                }
+                if (hovered || pressed) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+                }
+
+                // The fill shows where the value is between the first and the last snap value
+                const float fill = get_snap_position(param, *(int*)param.value) / float(get_snap_value_count(param) - 1);
+                const float fill_width = float(int(row_width * fill + 0.5f));
+                draw_list->PushClipRect(row_min, {row_min.x + fill_width, row_max.y}, true);
+                draw_list->AddRectFilled(row_min, row_max, ImGui::GetColorU32(UI_Color_Accent, 0.15f), row_rounding);
+                draw_list->PopClipRect();
+
+                snprintf(number_text, sizeof(number_text), "%d", *(int*)param.value);
+                draw_text(draw_list, ui_fonts.numbers, text_size,
+                    {row_max.x - row_padding - get_text_width(ui_fonts.numbers, text_size, number_text), baseline - ui_fonts.numbers->GetFontBaked(text_size)->Ascent},
+                    UI_Color_Text, number_text);
+            }
+            else if (clicked) {
+                trigger_action(*row.action);
+            }
+            draw_text(draw_list, ui_fonts.text, text_size, {x, baseline - ui_fonts.text->GetFontBaked(text_size)->Ascent}, UI_Color_Text, row.label);
+            if (row.type != Row_Type::number) {
+                draw_key_box(draw_list, row_max.x - row_padding, center_y, row.key);
+            }
         }
-        const float baseline = get_centered_baseline(row_min.y, row_max.y, text_size);
-        draw_text(draw_list, ui_fonts.text, text_size, {x, baseline - ui_fonts.text->GetFontBaked(text_size)->Ascent}, UI_Color_Text, row.label);
-        draw_key_box(draw_list, row_max.x - row_padding, center_y, row.key);
+        ImGui::EndDisabled();
     }
     ImGui::End();
 }
@@ -458,29 +630,44 @@ void UI::draw_dock()
         const char* text;
         ImFont* font;
         const char* unit; // faint text after the main text, can be null
+        ImU32 color;
+        bool separated; // a separator is drawn before the item
     };
     const Item items[] = {
-        {UI_Card::technique, renderer_names[rendering_algorithm], ui_fonts.text_semibold, nullptr},
-        {UI_Card::sampling, sample_count_text, ui_fonts.numbers, "spp"}
+        {UI_Card::technique, renderer_names[rendering_algorithm], ui_fonts.text_semibold, nullptr, UI_Color_Text, false},
+        {UI_Card::sampling, sample_count_text, ui_fonts.numbers, "spp", UI_Color_Text, false},
+        {UI_Card::reference, "Reference", ui_fonts.text_semibold, nullptr, reference_renderer_running ? UI_Color_Reference : UI_Color_Text, true}
     };
 
     const float height = float(int(33.f * scale + 0.5f));
     const float padding = 12.f * scale;
     const float item_gap = float(int(2.f * scale + 0.5f));
     const float unit_gap = 6.5f * scale;
+    const float separator_margin = 4.35f * scale;
+    const float separator_width = max(1.f, float(int(scale)));
+    const float separator_height = float(int(18.85f * scale + 0.5f));
 
+    const ImVec2 dock_min = {float(int(13.f * scale + 0.5f)), float(int(10.9f * scale + 0.5f))};
+
+    float lefts[array_size(items)];
     float widths[array_size(items)];
-    float dock_width = 0.f;
+    float separator_x = 0.f;
+    float x = dock_min.x;
     for (size_t i = 0; i < array_size(items); i++) {
+        if (items[i].separated) {
+            separator_x = float(int(x + separator_margin + 0.5f));
+            x = separator_x + separator_width + separator_margin + item_gap;
+        }
         float width = 2.f * padding + get_text_width(items[i].font, text_size, items[i].text);
         if (items[i].unit) {
             width += unit_gap + get_text_width(ui_fonts.text, unit_size, items[i].unit);
         }
+        lefts[i] = float(int(x + 0.5f));
         widths[i] = float(int(width + 0.5f));
-        dock_width += widths[i] + (i > 0 ? item_gap : 0.f);
+        x = lefts[i] + widths[i] + item_gap;
     }
+    const float dock_width = x - item_gap - dock_min.x;
 
-    const ImVec2 dock_min = {float(int(13.f * scale + 0.5f)), float(int(10.9f * scale + 0.5f))};
     ImGui::SetNextWindowPos(dock_min);
     ImGui::SetNextWindowSize({dock_width, height});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
@@ -491,11 +678,13 @@ void UI::draw_dock()
     ImDrawList* draw_list = ImGui::GetBackgroundDrawList();
     const float baseline = get_centered_baseline(dock_min.y, dock_min.y + height, text_size);
 
-    float x = dock_min.x;
+    const float separator_y = dock_min.y + float(int((height - separator_height) / 2.f + 0.5f));
+    draw_list->AddRectFilled({separator_x, separator_y}, {separator_x + separator_width, separator_y + separator_height}, UI_Color_Hairline);
+
     for (size_t i = 0; i < array_size(items); i++) {
         const Item& item = items[i];
-        const ImVec2 item_min = {x, dock_min.y};
-        const ImVec2 item_max = {x + widths[i], dock_min.y + height};
+        const ImVec2 item_min = {lefts[i], dock_min.y};
+        const ImVec2 item_max = {lefts[i] + widths[i], dock_min.y + height};
 
         ImGui::SetCursorScreenPos(item_min);
         ImGui::PushID(int(i));
@@ -513,15 +702,14 @@ void UI::draw_dock()
             draw_list->AddRectFilled(item_min, item_max, IM_COL32(255, 255, 255, 28), height / 2.f);
         }
 
-        float text_x = x + padding;
+        float text_x = item_min.x + padding;
         ui_draw_text_with_shadow(draw_list, item.font, text_size,
-            {float(int(text_x + 0.5f)), baseline - item.font->GetFontBaked(text_size)->Ascent}, UI_Color_Text, item.text);
+            {float(int(text_x + 0.5f)), baseline - item.font->GetFontBaked(text_size)->Ascent}, item.color, item.text);
         if (item.unit) {
             text_x += get_text_width(item.font, text_size, item.text) + unit_gap;
             ui_draw_text_with_shadow(draw_list, ui_fonts.text, unit_size,
                 {float(int(text_x + 0.5f)), baseline - ui_fonts.text->GetFontBaked(unit_size)->Ascent}, UI_Color_Text_Faint, item.unit);
         }
-        x += widths[i] + item_gap;
     }
     ImGui::End();
 
@@ -536,6 +724,7 @@ void UI::run_imgui()
     for (UI_Param& param : params) {
         param.changed = false;
     }
+    can_render_reference = scene_loaded && !reference_renderer_running;
 
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
@@ -574,18 +763,8 @@ void UI::run_imgui()
             ImGui::SeparatorText("Display");
             draw_params(UI_Card::display);
 
-            ImGui::SeparatorText("Reference render");
-            draw_params(UI_Card::reference);
-            ImGui::BeginDisabled(reference_renderer_running || !scene_loaded);
-            ImGui::PushStyleColor(ImGuiCol_Button, accent_fill);
-            if (ImGui::Button("Render reference image", ImVec2(-FLT_MIN, 0.0f))) {
-                requests.render_reference = true;
-            }
-            ImGui::PopStyleColor();
-            ImGui::EndDisabled();
-
             ImGui::SeparatorText("Project file");
-            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SetNextItemWidth(16.f * ImGui::GetFontSize());
             ImGui::InputText("##Project file", project_file, sizeof(project_file));
             if (ImGui::Button("Load")) {
                 requests.load_project = true;

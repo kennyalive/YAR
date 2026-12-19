@@ -8,6 +8,7 @@ constexpr ImU32 UI_Color_Text_Faint = IM_COL32(234, 242, 239, 112);
 constexpr ImU32 UI_Color_Hairline = IM_COL32(255, 255, 255, 33);
 constexpr ImU32 UI_Color_Card = IM_COL32(17, 26, 26, 240);
 constexpr ImU32 UI_Color_Accent = IM_COL32(111, 224, 195, 255);
+constexpr ImU32 UI_Color_Reference = IM_COL32(255, 185, 94, 255); // marks the reference render
 
 struct UI_Fonts
 {
