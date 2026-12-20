@@ -83,11 +83,42 @@ float ui_scale()
     return ImGui::GetStyle().FontScaleDpi;
 }
 
+float ui_get_text_width(ImFont* font, float size, const char* text)
+{
+    return font->CalcTextSizeA(size, FLT_MAX, 0.f, text).x;
+}
+
+float ui_get_centered_baseline(float min_y, float max_y, float size)
+{
+    // Capital letters and digits are about half of the font size tall
+    const float cap_height = 0.53f * size;
+    return roundf((min_y + max_y + cap_height) / 2.f);
+}
+
+void ui_draw_text(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text)
+{
+    const ImVec2 top_left = {roundf(pos.x), roundf(pos.y - font->GetFontBaked(size)->Ascent)};
+    draw_list->AddText(font, size, top_left, ImGui::GetColorU32(color), text);
+}
+
+void ui_draw_spaced_text(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text, float spacing)
+{
+    // Characters are placed at fractions of a pixel, text snapping has to be disabled for them
+    const ImDrawListFlags flags = draw_list->Flags;
+    draw_list->Flags |= ImDrawListFlags_TextNoPixelSnap;
+
+    float x = roundf(pos.x);
+    const float y = roundf(pos.y - font->GetFontBaked(size)->Ascent);
+    for (const char* c = text; *c; c++) {
+        draw_list->AddText(font, size, {x, y}, color, c, c + 1);
+        x += font->CalcTextSizeA(size, FLT_MAX, 0.f, c, c + 1).x + spacing;
+    }
+    draw_list->Flags = flags;
+}
+
 void ui_draw_text_with_shadow(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text)
 {
-    // The shadow is the text repeated in faint black around a point slightly below the text.
-    // Radii and weights of the rings approximate a gaussian blur with the deviation of 1.5.
-    // Distances are in pixels at 100% scaling
+    // Radii (100% scale) and alphas approximate a deviation 1.5 gaussian blur
     struct Ring
     {
         float radius;
@@ -97,7 +128,8 @@ void ui_draw_text_with_shadow(ImDrawList* draw_list, ImFont* font, float size, I
     const Ring rings[] = { {0.f, 1, 33}, {1.4f, 6, 24}, {2.8f, 12, 7} };
 
     const float scale = ui_scale();
-    const ImVec2 center = {pos.x, pos.y + scale};
+    const ImVec2 top_left = {roundf(pos.x), roundf(pos.y - font->GetFontBaked(size)->Ascent)};
+    const ImVec2 center = {top_left.x, top_left.y + scale};
 
     // Taps are placed at fractions of a pixel, text snapping has to be disabled for them
     const ImDrawListFlags flags = draw_list->Flags;
@@ -111,11 +143,10 @@ void ui_draw_text_with_shadow(ImDrawList* draw_list, ImFont* font, float size, I
     }
     draw_list->Flags = flags;
 
-    draw_list->AddText(font, size, pos, color, text);
+    draw_list->AddText(font, size, top_left, color, text);
 }
 
-// Fraction of the gaussian centered at the given point that falls inside the rectangle.
-// This is the value of the rectangle blurred with that gaussian.
+// Fraction of the gaussian centered at point that falls inside the rectangle
 static float get_blurred_rect_value(ImVec2 point, ImVec2 rect_min, ImVec2 rect_max, float deviation)
 {
     const float k = 1.f / (deviation * sqrtf(2.f));
@@ -124,8 +155,7 @@ static float get_blurred_rect_value(ImVec2 point, ImVec2 rect_min, ImVec2 rect_m
     return x_fraction * y_fraction;
 }
 
-// Fills the bands between consecutive rings of vertices with triangles.
-// The rings are closed and have the same number of points
+// Assumes closed rings with point_count vertices each
 static void write_ring_indices(ImDrawList* draw_list, unsigned int first_index, int ring_count, int point_count)
 {
     for (int ring = 0; ring < ring_count - 1; ring++) {
@@ -190,9 +220,8 @@ void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_
         }
     }
 
-    // The mesh is made of rings that repeat the outline at growing distance from the panel.
-    // The first ring is slightly inside to leave no gap at the antialiased edge of the panel,
-    // the last one is where the shadow fades out
+    // Rings repeat the outline outward, fading out on the last ring.
+    // First ring is inset 1px to avoid a gap at the antialiased panel edge
     const int ring_count = 9;
     const float extent = offset_y + 2.3f * deviation;
     const int point_count = int(outline.size());
@@ -217,14 +246,12 @@ void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_
 
 void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float deviation, ImU32 color)
 {
-    // The glow is the dot blurred.
-    // A square of the same area stands in for the dot, the blur hides the difference
+    // Use an equal-area square for the dot to reuse get_blurred_rect_value
     const float half_side = radius * sqrtf(Pi) / 2.f;
     const ImVec2 square_min = {center.x - half_side, center.y - half_side};
     const ImVec2 square_max = {center.x + half_side, center.y + half_side};
 
-    // The mesh is made of rings around the center.
-    // The first ring is the center itself, the last one is where the glow fades out
+    // Concentric rings around the center, fading out on the last ring
     const int ring_count = 8;
     const int point_count = 24;
     const float extent = radius + 2.5f * deviation;
@@ -247,4 +274,43 @@ void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float devi
         }
     }
     write_ring_indices(draw_list, first_index, ring_count, point_count);
+}
+
+struct Key_Box
+{
+    char name[32]; // "Ctrl+O" for example
+    float text_size;
+    float padding;
+    float width;
+};
+
+static Key_Box get_key_box(ImGuiKeyChord key)
+{
+    const float scale = ui_scale();
+    Key_Box box;
+    snprintf(box.name, sizeof(box.name), "%s%s", (key & ImGuiMod_Ctrl) ? "Ctrl+" : "", ImGui::GetKeyName(ImGuiKey(key & ~ImGuiMod_Mask_)));
+    box.text_size = roundf(15.4f * scale);
+    box.padding = 6.f * scale;
+    box.width = roundf(ui_get_text_width(ui_fonts.numbers, box.text_size, box.name) + 2.f * box.padding);
+    return box;
+}
+
+float ui_get_key_box_width(ImGuiKeyChord key)
+{
+    return get_key_box(key).width;
+}
+
+void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key)
+{
+    const float scale = ui_scale();
+    const Key_Box box = get_key_box(key);
+    const float height = roundf(18.7f * scale);
+
+    const ImVec2 box_min = {roundf(right - box.width), roundf(center_y - height / 2.f)};
+    const ImVec2 box_max = {box_min.x + box.width, box_min.y + height};
+    draw_list->AddRectFilled(box_min, box_max, ImGui::GetColorU32(IM_COL32(255, 255, 255, 15)), 4.f * scale);
+    draw_list->AddRect(box_min, box_max, ImGui::GetColorU32(UI_Color_Hairline), 4.f * scale);
+
+    const float baseline = ui_get_centered_baseline(box_min.y, box_max.y, box.text_size);
+    ui_draw_text(draw_list, ui_fonts.numbers, box.text_size, {box_min.x + box.padding, baseline}, UI_Color_Text_Dim, box.name);
 }

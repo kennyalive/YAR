@@ -2,8 +2,8 @@
 
 #include "lib/minilib.h"
 #include "lib/vector.h"
-#include "lib/raytracer_config.h"
 
+struct GLFWwindow;
 struct Vk_Timer;
 enum ImGuiKey : int;
 using ImGuiKeyChord = int;
@@ -50,18 +50,13 @@ struct UI_Param
     // Number
     //
     // A drag moves the number through its snap values.
-    // They are the whole numbers from min to max, or the list when it is set.
     // The variable can hold any other value
-    int min;
-    int max;
-    const int* snap_values; // in rising order
-    int snap_value_count;
+    Span<const int> snap_values; // in rising order
     int default_value;
 
     // Choice
-    const char** options;
-    const ImGuiKey* option_keys;
-    int option_count;
+    Span<const char*> options;
+    Span<const ImGuiKey> option_keys; // empty for a choice without keys
 
     // Set for the frame in which the value was edited
     bool changed;
@@ -91,19 +86,10 @@ struct UI_Action
 
 struct UI
 {
-    static void apply_style();
+    void initialize(GLFWwindow* window);
+    void shutdown();
     static void set_dpi_scale(float scale);
-
-    void create_params();
-    void create_actions();
     bool param_changed(const void* value) const;
-    void handle_shortcuts();
-
-    void draw_fps();
-    void draw_params(UI_Card card);
-    void draw_card();
-    void draw_dock();
-
     void run_imgui();
 
     bool show_ui = true;
@@ -111,7 +97,7 @@ struct UI
 
     int rendering_algorithm = 0;
 
-    // Externally provide state displayed or used by the UI.
+    // Externally provided state displayed or used by the UI
     bool scene_loaded = false;
     String project_name;
     bool reference_renderer_running = false;
@@ -125,17 +111,24 @@ struct UI
     };
     Reference_Renderer_Params ref_params;
 
+    UI_Requests requests;
+
     Array<UI_Param> params;
     Array<UI_Action> actions;
-    UI_Requests requests;
     bool can_render_reference = false;
 
     UI_Card open_card = UI_Card::none;
     Vector2 open_card_anchor; // the card is centered under this point
 
-    // The value that the dragged number had when the drag began
     int drag_start_value = 0;
 
     float displayed_fps = 0.f;
     double fps_refresh_time = -1.0;
+
+private:
+    void handle_shortcuts();
+    void draw_fps();
+    void draw_params(UI_Card card);
+    void draw_card();
+    void draw_dock();
 };

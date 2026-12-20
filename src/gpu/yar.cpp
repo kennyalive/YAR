@@ -15,7 +15,6 @@
 #include "glfw/glfw3.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_vulkan.h"
-#include "imgui/imgui_impl_glfw.h"
 
 void YAR::initialize(GLFWwindow* window, int gpu_index) {
     this->window = window;
@@ -134,44 +133,19 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     write_common_descriptors();
     create_resolution_dependent_resources();
 
-    // ImGui setup.
-    {
-        ImGui::CreateContext();
-        ImGui_ImplGlfw_InitForVulkan(window, true);
-
-        ImGui_ImplVulkan_InitInfo init_info{};
-        init_info.Instance = vk.instance;
-        init_info.PhysicalDevice = vk.physical_device;
-        init_info.Device = vk.device;
-        init_info.QueueFamily = vk.queue_family_index;
-        init_info.Queue = vk.queue;
-        init_info.DescriptorPool = vk.imgui_descriptor_pool;
-        init_info.MinImageCount = 2;
-        init_info.ImageCount = (uint32_t)vk.swapchain_info.images.size();
-        init_info.UseDynamicRendering = true;
-        init_info.PipelineInfoMain.PipelineRenderingCreateInfo = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
-        init_info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-        init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &vk.surface_format.format;
-
-        ImGui_ImplVulkan_Init(&init_info);
-        UI::apply_style();
-    }
+    ui.initialize(window);
 
     timer_frame = time_keeper.allocate_timer("frame");
     timer_ui = time_keeper.allocate_timer("ui");
     time_keeper.initialize_timers();
     ui.frame_time_scope = timer_frame;
-    ui.create_params();
-    ui.create_actions();
 }
 
 void YAR::shutdown() {
     thread_join(reference_renderer_thread);
     VK_CHECK(vkDeviceWaitIdle(vk.device));
 
-    ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
-    ImGui::DestroyContext();
+    ui.shutdown();
 
     descriptor_heap.destroy();
     kernels.destroy_kernels();
@@ -267,11 +241,22 @@ static String_View get_project_name(String_View project_path)
         if (directory.size > 0) {
             directory.size--; // drop the trailing separator
         }
-        if (path_filename(directory).size > 0) {
-            name = path_filename(directory);
+        const String_View directory_name = path_filename(directory);
+        if (directory_name.size > 0) {
+            name = directory_name;
         }
     }
     return name;
+}
+
+void YAR::activate_renderer()
+{
+    if (ui.rendering_algorithm == 0) {
+        path_tracing_renderer.activate();
+    }
+    else if (ui.rendering_algorithm == 1) {
+        direct_lighting_renderer.activate();
+    }
 }
 
 void YAR::load_project(const String& input_file)
@@ -301,12 +286,7 @@ void YAR::load_project(const String& input_file)
     ui.project_name = get_project_name(input_file);
     set_window_title(window, input_file);
 
-    if (ui.rendering_algorithm == 0) {
-        path_tracing_renderer.activate();
-    }
-    else if (ui.rendering_algorithm == 1) {
-        direct_lighting_renderer.activate();
-    }
+    activate_renderer();
 }
 
 void YAR::unload_project()
@@ -323,6 +303,7 @@ void YAR::unload_project()
     scene = Scene{};
     flying_camera = Flying_Camera{};
     ui.scene_loaded = false;
+    ui.project_name = String{};
     set_window_title(window, "");
 }
 
@@ -371,12 +352,7 @@ void YAR::run_frame()
     ui.camera_position = flying_camera.get_camera_pose().get_column(3);
 
     if (ui.param_changed(&ui.rendering_algorithm)) {
-        if (ui.rendering_algorithm == 0) {
-            path_tracing_renderer.activate();
-        }
-        else if (ui.rendering_algorithm == 1) {
-            direct_lighting_renderer.activate();
-        }
+        activate_renderer();
     }
     if (ui.requests.restart_accumulation) {
         path_tracing_renderer.accumulation_index = 0;

@@ -43,6 +43,7 @@ private:
     void write_resolution_dependent_descriptors();
     void write_common_descriptors();
 
+    void activate_renderer();
     void handle_keys();
     void draw_frame();
     void draw_imgui();

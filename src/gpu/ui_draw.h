@@ -8,7 +8,7 @@ constexpr ImU32 UI_Color_Text_Faint = IM_COL32(234, 242, 239, 112);
 constexpr ImU32 UI_Color_Hairline = IM_COL32(255, 255, 255, 33);
 constexpr ImU32 UI_Color_Card = IM_COL32(17, 26, 26, 240);
 constexpr ImU32 UI_Color_Accent = IM_COL32(111, 224, 195, 255);
-constexpr ImU32 UI_Color_Reference = IM_COL32(255, 185, 94, 255); // marks the reference render
+constexpr ImU32 UI_Color_Reference = IM_COL32(255, 185, 94, 255);
 
 struct UI_Fonts
 {
@@ -24,13 +24,22 @@ void ui_load_fonts();
 // Multiply sizes and distances specified in pixels at 100% scale by this factor
 float ui_scale();
 
-// The shadow keeps the text readable over bright parts of the image.
-// Font size and position are in pixels
+float ui_get_text_width(ImFont* font, float size, const char* text);
+
+// Returns the baseline that puts capital letters and digits in the middle of the given range
+float ui_get_centered_baseline(float min_y, float max_y, float size);
+
+// Text draw functions place the baseline at pos.y and snap to whole pixels.
+// Only ui_draw_text is dimmed between BeginDisabled and EndDisabled
+void ui_draw_text(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text);
+void ui_draw_spaced_text(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text, float spacing);
 void ui_draw_text_with_shadow(ImDrawList* draw_list, ImFont* font, float size, ImVec2 pos, ImU32 color, const char* text);
 
-// Draws the outer shadow of the panel
 void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_max, float rounding);
 
 // Draws the glow of a dot, which is the dot blurred with the given deviation.
 // The alpha of the color sets the strength of the glow
 void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float deviation, ImU32 color);
+
+float ui_get_key_box_width(ImGuiKeyChord key);
+void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key);
