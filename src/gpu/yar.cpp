@@ -314,7 +314,11 @@ void YAR::run_frame()
         thread_join(reference_renderer_thread);
     }
 
-    if (ui.rendering_algorithm == 0) {
+    if (!gpu_scene.loaded) {
+        timer_frame->nested_timers = {timer_ui};
+        ui.sample_count = 0;
+    }
+    else if (ui.rendering_algorithm == 0) {
         timer_frame->nested_timers = {
             path_tracing_renderer.timer_draw,
             path_tracing_renderer.timer_tonemap,
@@ -332,9 +336,6 @@ void YAR::run_frame()
         };
         ui.sample_count = 1;
     }
-    if (!gpu_scene.loaded) {
-        ui.sample_count = 0;
-    }
 
     ui.run_imgui();
     handle_keys();
@@ -349,7 +350,6 @@ void YAR::run_frame()
     if (flying_camera.update(dt)) {
         path_tracing_renderer.on_camera_changed();
     }
-    ui.camera_position = flying_camera.get_camera_pose().get_column(3);
 
     if (ui.param_changed(&ui.rendering_algorithm)) {
         activate_renderer();

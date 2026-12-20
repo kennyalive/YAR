@@ -41,5 +41,8 @@ void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_
 // The alpha of the color sets the strength of the glow
 void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float deviation, ImU32 color);
 
+// Draws the marker of a row: a glowing dot when on, a ring when off
+void ui_draw_marker(ImDrawList* draw_list, ImVec2 center, float size, bool on);
+
 float ui_get_key_box_width(ImGuiKeyChord key);
 void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key);

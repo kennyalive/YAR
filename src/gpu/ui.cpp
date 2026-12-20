@@ -7,8 +7,6 @@
 #include "imgui/imgui_impl_vulkan.h"
 #include "imgui/imgui_impl_glfw.h"
 
-static const ImVec4 accent_fill(0.10f, 0.35f, 0.32f, 1.0f);
-
 static const char* renderer_names[] = {"Path tracing", "Direct lighting"};
 static const ImGuiKey renderer_keys[] = {ImGuiKey_1, ImGuiKey_2};
 
@@ -21,56 +19,6 @@ static const ImGuiWindowFlags overlay_window_flags =
     ImGuiWindowFlags_NoSavedSettings |
     ImGuiWindowFlags_NoFocusOnAppearing |
     ImGuiWindowFlags_NoNav;
-
-static void apply_style()
-{
-    ui_load_fonts();
-
-    ImGui::StyleColorsDark();
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.FontSizeBase = 17.0f;
-    style.WindowPadding = ImVec2(14.0f, 12.0f);
-    style.FramePadding = ImVec2(10.0f, 6.0f);
-    style.ItemSpacing = ImVec2(10.0f, 7.0f);
-    style.ItemInnerSpacing = ImVec2(7.0f, 4.0f);
-    style.WindowRounding = 8.0f;
-    style.PopupRounding = 6.0f;
-    style.FrameRounding = 5.0f;
-    style.GrabRounding = 4.0f;
-    style.FrameBorderSize = 1.0f;
-
-    const ImVec4 panel(0.09f, 0.10f, 0.11f, 0.97f);
-    const ImVec4 control(0.18f, 0.21f, 0.22f, 1.0f);
-    const ImVec4 hovered(0.14f, 0.42f, 0.38f, 1.0f);
-    const ImVec4 pressed(0.09f, 0.29f, 0.27f, 1.0f);
-    const ImVec4 accent(0.40f, 0.86f, 0.75f, 1.0f);
-
-    ImVec4* colors = style.Colors;
-    colors[ImGuiCol_WindowBg] = panel;
-    colors[ImGuiCol_PopupBg] = panel;
-    colors[ImGuiCol_TitleBg] = panel;
-    colors[ImGuiCol_TitleBgActive] = control;
-    colors[ImGuiCol_Border] = ImVec4(0.33f, 0.38f, 0.39f, 1.0f);
-    colors[ImGuiCol_Separator] = colors[ImGuiCol_Border];
-    colors[ImGuiCol_FrameBg] = control;
-    colors[ImGuiCol_FrameBgHovered] = hovered;
-    colors[ImGuiCol_FrameBgActive] = pressed;
-    colors[ImGuiCol_CheckboxSelectedBg] = accent_fill;
-    colors[ImGuiCol_CheckMark] = accent;
-    colors[ImGuiCol_SliderGrab] = accent;
-    colors[ImGuiCol_SliderGrabActive] = accent;
-    colors[ImGuiCol_Button] = control;
-    colors[ImGuiCol_ButtonHovered] = hovered;
-    colors[ImGuiCol_ButtonActive] = pressed;
-    colors[ImGuiCol_Header] = control;
-    colors[ImGuiCol_HeaderHovered] = hovered;
-    colors[ImGuiCol_HeaderActive] = pressed;
-    colors[ImGuiCol_ResizeGrip] = control;
-    colors[ImGuiCol_ResizeGripHovered] = hovered;
-    colors[ImGuiCol_ResizeGripActive] = accent;
-    colors[ImGuiCol_TextSelectedBg] = accent_fill;
-    colors[ImGuiCol_NavCursor] = accent;
-}
 
 static UI_Param toggle_param(const char* label, UI_Card card, bool* value)
 {
@@ -130,11 +78,12 @@ void UI::initialize(GLFWwindow* window)
 
     ImGui_ImplVulkan_Init(&init_info);
 
-    apply_style();
+    ui_load_fonts();
+    ImGui::GetStyle().FontSizeBase = 17.f; // for windows made of standard ImGui widgets
 
     params = {
         choice_param("Renderer", UI_Card::technique, &rendering_algorithm, renderer_names, renderer_keys),
-        toggle_param("Vertical sync", UI_Card::display, &vsync),
+        toggle_param("Vertical sync", UI_Card::performance, &vsync),
         number_param("Samples per pixel", UI_Card::reference, &ref_params.spp, reference_sample_counts)
     };
     actions = {
@@ -207,6 +156,9 @@ void UI::handle_shortcuts()
     if (is_key_chord_pressed(ImGuiKey_Escape)) {
         open_card = UI_Card::none;
     }
+    if (is_key_chord_pressed(ImGuiKey_P)) {
+        show_performance_panel = !show_performance_panel;
+    }
     for (UI_Param& param : params) {
         if (param.type != UI_Param_Type::choice) {
             continue;
@@ -224,22 +176,28 @@ void UI::handle_shortcuts()
     }
 }
 
-static void show_time_scope(const Vk_Timer* timer)
+static void add_timer_lines(Array<UI::Timer_Line>& lines, const Vk_Timer* timer, int depth)
 {
-    ImGui::Text("%s time : %.2f ms", timer->name, timer->duration_ms);
+    lines.add({timer->name, timer->duration_ms, depth});
     for (const Vk_Timer* nested_timer : timer->nested_timers) {
-        show_time_scope(nested_timer);
+        add_timer_lines(lines, nested_timer, depth + 1);
     }
+}
+
+void UI::refresh_stats()
+{
+    const double time = ImGui::GetTime();
+    if (time - stats_refresh_time < 0.25) {
+        return;
+    }
+    stats_refresh_time = time;
+    displayed_fps = ImGui::GetIO().Framerate;
+    timer_lines.clear();
+    add_timer_lines(timer_lines, frame_time_scope, 0);
 }
 
 void UI::draw_fps()
 {
-    // Refreshed a few times per second to keep the digits readable
-    const double time = ImGui::GetTime();
-    if (time - fps_refresh_time >= 0.25) {
-        displayed_fps = ImGui::GetIO().Framerate;
-        fps_refresh_time = time;
-    }
     char fps_text[16];
     char ms_text[16];
     snprintf(fps_text, sizeof(fps_text), "%.0f", displayed_fps);
@@ -266,25 +224,157 @@ void UI::draw_fps()
         {fps_text, ui_fonts.numbers, number_size, UI_Color_Text, 0.f}
     };
 
+    const float display_width = ImGui::GetIO().DisplaySize.x;
+    const float text_right = display_width - 23.f * scale;
+    float text_width = 0.f;
+    for (const Part& part : parts) {
+        text_width += ui_get_text_width(part.font, part.size, part.text) + part.gap;
+    }
+
+    // The counter is a button that opens the performance panel
+    const ImVec2 button_min = {roundf(text_right - text_width - 8.7f * scale), roundf(10.f * scale)};
+    const ImVec2 button_max = {roundf(display_width - 14.5f * scale), roundf(48.f * scale)};
+    const ImVec2 button_size = {button_max.x - button_min.x, button_max.y - button_min.y};
+
+    ImGui::SetNextWindowPos(button_min);
+    ImGui::SetNextWindowSize(button_size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+    ImGui::Begin("FPS", nullptr, overlay_window_flags | ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar();
+
+    ImGui::SetCursorScreenPos(button_min);
+    if (ImGui::InvisibleButton("button", button_size)) {
+        show_performance_panel = !show_performance_panel;
+    }
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::End();
+
+    // Drawn behind the window, like the dock items
+    ImDrawList* draw_list = ImGui::GetBackgroundDrawList();
+    if (hovered || show_performance_panel) {
+        draw_list->AddRectFilled(button_min, button_max, IM_COL32(255, 255, 255, 26), 10.f * scale);
+    }
+
     const float baseline = 37.f * scale;
-    float x = ImGui::GetIO().DisplaySize.x - 23.f * scale;
+    float x = text_right;
     for (const Part& part : parts) {
         x -= ui_get_text_width(part.font, part.size, part.text);
-        ui_draw_text_with_shadow(ImGui::GetBackgroundDrawList(), part.font, part.size, {x, baseline}, part.color, part.text);
+        ui_draw_text_with_shadow(draw_list, part.font, part.size, {x, baseline}, part.color, part.text);
         x -= part.gap;
     }
 }
 
-void UI::draw_params(UI_Card card)
+// Begins a window with the surface of a card and draws its shadow
+static void begin_card_window(const char* name, ImVec2 pos, ImVec2 size)
 {
-    for (UI_Param& param : params) {
-        if (param.card != card) {
-            continue;
-        }
-        if (param.type == UI_Param_Type::toggle) {
-            param.changed |= ImGui::Checkbox(param.label, (bool*)param.value);
+    const float rounding = 14.5f * ui_scale();
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, rounding);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, UI_Color_Card);
+    ImGui::PushStyleColor(ImGuiCol_Border, UI_Color_Hairline);
+    ImGui::Begin(name, nullptr, overlay_window_flags);
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+
+    ui_draw_panel_shadow(ImGui::GetBackgroundDrawList(), pos, {pos.x + size.x, pos.y + size.y}, rounding);
+}
+
+void UI::draw_performance_panel()
+{
+    const float scale = ui_scale();
+    const float text_size = roundf(19.3f * scale);
+    const float title_size = roundf(15.f * scale);
+    const float total_size = roundf(16.4f * scale);
+    const float line_size = roundf(17.4f * scale);
+
+    const float panel_padding = 8.f * scale;
+    const float text_margin = 15.5f * scale;
+    const float row_height = roundf(33.f * scale);
+    const float row_padding = 9.5f * scale;
+    const float row_rounding = 9.f * scale;
+    const float marker_size = 8.f * scale;
+    const float gap = 10.f * scale;
+    const float title_height = roundf(16.f * scale);
+    const float line_height = roundf(17.f * scale);
+    const float line_pitch = roundf(21.3f * scale);
+    const float indent = 14.5f * scale;
+
+    int row_count = 0;
+    for (const UI_Param& param : params) {
+        if (param.card == UI_Card::performance) {
+            row_count++;
         }
     }
+    // The first timer line is the frame timer, it is shown in the title
+    const int line_count = int(timer_lines.size()) - 1;
+
+    // Distances from the top of the panel
+    const float rule_top = roundf(panel_padding + float(row_count) * row_height + 5.8f * scale);
+    const float title_top = rule_top + 1.f + roundf(8.f * scale);
+    const float lines_top = title_top + title_height + roundf(8.f * scale);
+
+    const float width = roundf(304.5f * scale);
+    const float height = roundf(lines_top + float(line_count) * line_pitch + 10.f * scale);
+    const ImVec2 panel_min = {roundf(ImGui::GetIO().DisplaySize.x - 14.5f * scale) - width, roundf(56.5f * scale)};
+    const ImVec2 panel_max = {panel_min.x + width, panel_min.y + height};
+    begin_card_window("Performance", panel_min, {width, height});
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+
+    float row_top = panel_min.y + panel_padding;
+    for (UI_Param& param : params) {
+        if (param.card != UI_Card::performance) {
+            continue;
+        }
+        ASSERT(param.type == UI_Param_Type::toggle);
+        bool* value = (bool*)param.value;
+
+        const ImVec2 row_min = {panel_min.x + panel_padding, row_top};
+        const ImVec2 row_max = {panel_max.x - panel_padding, row_top + row_height};
+        ImGui::SetCursorScreenPos(row_min);
+        ImGui::PushID(&param);
+        if (ImGui::InvisibleButton("row", {row_max.x - row_min.x, row_height})) {
+            *value = !*value;
+            param.changed = true;
+        }
+        ImGui::PopID();
+        if (ImGui::IsItemHovered()) {
+            draw_list->AddRectFilled(row_min, row_max, IM_COL32(255, 255, 255, 18), row_rounding);
+        }
+
+        const float marker_x = row_min.x + row_padding;
+        ui_draw_marker(draw_list, {marker_x + marker_size / 2.f, (row_min.y + row_max.y) / 2.f}, marker_size, *value);
+        const float baseline = ui_get_centered_baseline(row_min.y, row_max.y, text_size);
+        ui_draw_text(draw_list, ui_fonts.text, text_size, {marker_x + marker_size + gap, baseline}, UI_Color_Text, param.label);
+        row_top += row_height;
+    }
+
+    const float left = panel_min.x + text_margin;
+    const float right = panel_max.x - text_margin;
+    draw_list->AddRectFilled({left, panel_min.y + rule_top}, {right, panel_min.y + rule_top + 1.f}, UI_Color_Hairline);
+
+    char duration_text[32];
+    snprintf(duration_text, sizeof(duration_text), "%.2f ms", timer_lines[0].duration_ms);
+    const float title_baseline = ui_get_centered_baseline(panel_min.y + title_top, panel_min.y + title_top + title_height, total_size);
+    ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {left, title_baseline}, UI_Color_Text_Faint, "GPU FRAME", scale);
+    ui_draw_text(draw_list, ui_fonts.numbers, total_size, {right - ui_get_text_width(ui_fonts.numbers, total_size, duration_text), title_baseline},
+        UI_Color_Text_Dim, duration_text);
+
+    for (int i = 0; i < line_count; i++) {
+        const Timer_Line& line = timer_lines[i + 1];
+        const float line_top = panel_min.y + lines_top + float(i) * line_pitch;
+        const float baseline = ui_get_centered_baseline(line_top, line_top + line_height, line_size);
+
+        // Timers nested deeper than the first level are indented under their parent
+        const float name_x = left + float(line.depth - 1) * indent;
+        ui_draw_text(draw_list, ui_fonts.text, line_size, {name_x, baseline}, UI_Color_Text_Dim, line.name);
+
+        snprintf(duration_text, sizeof(duration_text), "%.2f ms", line.duration_ms);
+        const float duration_x = right - ui_get_text_width(ui_fonts.numbers, line_size, duration_text);
+        ui_draw_text(draw_list, ui_fonts.numbers, line_size, {duration_x, baseline}, UI_Color_Text, duration_text);
+    }
+    ImGui::End();
 }
 
 static const char* get_card_title(UI_Card card)
@@ -449,20 +539,8 @@ void UI::draw_card()
     card_min.y = clamp(open_card_anchor.y + margin, margin, max(margin, display_size.y - card_height - margin));
     card_min = {roundf(card_min.x), roundf(card_min.y)};
 
-    const float rounding = 14.5f * scale;
-    ImGui::SetNextWindowPos(card_min);
-    ImGui::SetNextWindowSize({card_width, card_height});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, rounding);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, UI_Color_Card);
-    ImGui::PushStyleColor(ImGuiCol_Border, UI_Color_Hairline);
-    ImGui::Begin("Card", nullptr, overlay_window_flags);
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(2);
-
     const ImVec2 card_max = {card_min.x + card_width, card_min.y + card_height};
-    ui_draw_panel_shadow(ImGui::GetBackgroundDrawList(), card_min, card_max, rounding);
-
+    begin_card_window("Card", card_min, {card_width, card_height});
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
     const float title_baseline = card_min.y + roundf(23.5f * scale);
     ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {card_min.x + 15.5f * scale, title_baseline},
@@ -511,14 +589,7 @@ void UI::draw_card()
                 if (clicked) {
                     set_value(*row.param, row.option);
                 }
-                const ImVec2 marker_center = {x + marker_size / 2.f, center_y};
-                if (*(int*)row.param->value == row.option) {
-                    ui_draw_glow(draw_list, marker_center, marker_size / 2.f, 4.35f * scale, ImGui::GetColorU32(UI_Color_Accent, 0.6f));
-                    draw_list->AddCircleFilled(marker_center, marker_size / 2.f, UI_Color_Accent);
-                }
-                else {
-                    draw_list->AddCircle(marker_center, (marker_size - scale) / 2.f, UI_Color_Text_Faint, 0, scale);
-                }
+                ui_draw_marker(draw_list, {x + marker_size / 2.f, center_y}, marker_size, *(int*)row.param->value == row.option);
                 x += marker_size + gap;
             }
             else if (row.type == Row_Type::number) {
@@ -715,7 +786,11 @@ void UI::run_imgui()
     }
 
     if (show_ui) {
+        refresh_stats();
         draw_fps();
+        if (show_performance_panel) {
+            draw_performance_panel();
+        }
 
         // A click on the image closes the card
         if (ImGui::IsMouseClicked(0) && !ImGui::GetIO().WantCaptureMouse) {
@@ -725,50 +800,5 @@ void UI::run_imgui()
         if (open_card != UI_Card::none) {
             draw_card();
         }
-
-        const float DISTANCE = 10.0f;
-        static int corner = 2;
-
-        ImVec2 window_pos = ImVec2((corner & 1) ? ImGui::GetIO().DisplaySize.x - DISTANCE : DISTANCE,
-                                   (corner & 2) ? ImGui::GetIO().DisplaySize.y - DISTANCE : DISTANCE);
-
-        ImVec2 window_pos_pivot = ImVec2((corner & 1) ? 1.0f : 0.0f, (corner & 2) ? 1.0f : 0.0f);
-
-        if (corner != -1) {
-            ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
-        }
-
-        ImGui::PushStyleColor(ImGuiCol_Border, UI_Color_Hairline);
-        const bool window_visible = ImGui::Begin("UI", &show_ui,
-            (corner != -1 ? ImGuiWindowFlags_NoMove : 0) | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-        ImGui::PopStyleColor();
-
-        if (window_visible) {
-            const ImVec2 window_min = ImGui::GetWindowPos();
-            const ImVec2 window_max = {window_min.x + ImGui::GetWindowSize().x, window_min.y + ImGui::GetWindowSize().y};
-            ui_draw_panel_shadow(ImGui::GetBackgroundDrawList(), window_min, window_max, ImGui::GetStyle().WindowRounding);
-
-            ImGui::SeparatorText("Display");
-            draw_params(UI_Card::display);
-
-            ImGui::Separator();
-            if (ImGui::CollapsingHeader("Diagnostics")) {
-                show_time_scope(frame_time_scope);
-                ImGui::Text("Camera position: %.2f %.2f %.2f", camera_position.x, camera_position.y, camera_position.z);
-            }
-
-            if (ImGui::BeginPopupContextWindow()) {
-                if (ImGui::MenuItem("Custom",       NULL, corner == -1)) corner = -1;
-                if (ImGui::MenuItem("Top-left",     NULL, corner == 0)) corner = 0;
-                if (ImGui::MenuItem("Top-right",    NULL, corner == 1)) corner = 1;
-                if (ImGui::MenuItem("Bottom-left",  NULL, corner == 2)) corner = 2;
-                if (ImGui::MenuItem("Bottom-right", NULL, corner == 3)) corner = 3;
-                if (ImGui::MenuItem("Close")) show_ui = false;
-                ImGui::EndPopup();
-            }
-        }
-        ImGui::End();
     }
 }

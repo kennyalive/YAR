@@ -276,6 +276,18 @@ void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float devi
     write_ring_indices(draw_list, first_index, ring_count, point_count);
 }
 
+void ui_draw_marker(ImDrawList* draw_list, ImVec2 center, float size, bool on)
+{
+    const float scale = ui_scale();
+    if (on) {
+        ui_draw_glow(draw_list, center, size / 2.f, 4.35f * scale, ImGui::GetColorU32(UI_Color_Accent, 0.6f));
+        draw_list->AddCircleFilled(center, size / 2.f, UI_Color_Accent);
+    }
+    else {
+        draw_list->AddCircle(center, (size - scale) / 2.f, UI_Color_Text_Faint, 0, scale);
+    }
+}
+
 struct Key_Box
 {
     char name[32]; // "Ctrl+O" for example

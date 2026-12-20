@@ -25,8 +25,8 @@ enum class UI_Card
     project,
     technique,
     sampling,
-    display,
-    reference
+    reference,
+    performance // the panel under the FPS counter
 };
 
 enum class UI_Param_Type
@@ -102,7 +102,6 @@ struct UI
     String project_name;
     bool reference_renderer_running = false;
     const Vk_Timer* frame_time_scope = nullptr;
-    Vector3 camera_position;
     uint32_t sample_count = 0;
 
     struct Reference_Renderer_Params {
@@ -122,13 +121,24 @@ struct UI
 
     int drag_start_value = 0;
 
+    bool show_performance_panel = false;
+
+    // Refreshed a few times per second to keep the digits readable
+    double stats_refresh_time = -1.0;
     float displayed_fps = 0.f;
-    double fps_refresh_time = -1.0;
+    struct Timer_Line
+    {
+        const char* name;
+        float duration_ms;
+        int depth; // 0 for the frame timer
+    };
+    Array<Timer_Line> timer_lines;
 
 private:
     void handle_shortcuts();
+    void refresh_stats();
     void draw_fps();
-    void draw_params(UI_Card card);
+    void draw_performance_panel();
     void draw_card();
     void draw_dock();
 };
