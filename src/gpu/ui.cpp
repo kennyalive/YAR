@@ -14,11 +14,21 @@ static const int reference_sample_counts[] = {1, 4, 16, 64, 256, 1024, 4096};
 
 static const ImGuiWindowFlags overlay_window_flags =
     ImGuiWindowFlags_NoDecoration |
+    ImGuiWindowFlags_NoBackground |
     ImGuiWindowFlags_NoScrollWithMouse |
     ImGuiWindowFlags_NoMove |
     ImGuiWindowFlags_NoSavedSettings |
-    ImGuiWindowFlags_NoFocusOnAppearing |
     ImGuiWindowFlags_NoNav;
+
+// The dock and the FPS counter stay behind the cards
+static const ImGuiWindowFlags dock_window_flags =
+    overlay_window_flags |
+    ImGuiWindowFlags_NoFocusOnAppearing |
+    ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+// Place of the performance card under the FPS counter.
+// The distances are from the top right corner of the window at 100% scale
+static const Vector2 performance_card_place = {14.5f, 56.5f};
 
 static UI_Param toggle_param(const char* label, UI_Card card, bool* value)
 {
@@ -92,6 +102,7 @@ void UI::initialize(GLFWwindow* window)
         {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation},
         {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true}
     };
+    cards[int(UI_Card::performance)] = {.pinned = true, .from_right = true, .edge_distance = performance_card_place};
 }
 
 void UI::shutdown()
@@ -145,6 +156,29 @@ static bool is_key_chord_pressed(ImGuiKeyChord key_chord)
     return (ImGui::GetIO().KeyMods & ~ImGuiMod_Shift) == modifiers && ImGui::IsKeyPressed(key, false);
 }
 
+void UI::close_unpinned_card()
+{
+    for (UI_Card_State& state : cards) {
+        if (!state.pinned) {
+            state.open = false;
+        }
+    }
+}
+
+void UI::toggle_card(UI_Card card)
+{
+    UI_Card_State& state = cards[int(card)];
+    if (state.open) {
+        state.open = false;
+        return;
+    }
+    // Only one card that is not pinned is open at a time
+    if (!state.pinned) {
+        close_unpinned_card();
+    }
+    state.open = true;
+}
+
 void UI::handle_shortcuts()
 {
     if (ImGui::GetIO().WantCaptureKeyboard) {
@@ -154,10 +188,10 @@ void UI::handle_shortcuts()
         show_ui = !show_ui;
     }
     if (is_key_chord_pressed(ImGuiKey_Escape)) {
-        open_card = UI_Card::none;
+        close_unpinned_card();
     }
     if (is_key_chord_pressed(ImGuiKey_P)) {
-        show_performance_panel = !show_performance_panel;
+        toggle_card(UI_Card::performance);
     }
     for (UI_Param& param : params) {
         if (param.type != UI_Param_Type::choice) {
@@ -231,7 +265,7 @@ void UI::draw_fps()
         text_width += ui_get_text_width(part.font, part.size, part.text) + part.gap;
     }
 
-    // The counter is a button that opens the performance panel
+    // The counter is a button that opens the performance card
     const ImVec2 button_min = {roundf(text_right - text_width - 8.7f * scale), roundf(10.f * scale)};
     const ImVec2 button_max = {roundf(display_width - 14.5f * scale), roundf(48.f * scale)};
     const ImVec2 button_size = {button_max.x - button_min.x, button_max.y - button_min.y};
@@ -239,19 +273,19 @@ void UI::draw_fps()
     ImGui::SetNextWindowPos(button_min);
     ImGui::SetNextWindowSize(button_size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-    ImGui::Begin("FPS", nullptr, overlay_window_flags | ImGuiWindowFlags_NoBackground);
+    ImGui::Begin("FPS", nullptr, dock_window_flags);
     ImGui::PopStyleVar();
 
     ImGui::SetCursorScreenPos(button_min);
     if (ImGui::InvisibleButton("button", button_size)) {
-        show_performance_panel = !show_performance_panel;
+        toggle_card(UI_Card::performance);
     }
     const bool hovered = ImGui::IsItemHovered();
     ImGui::End();
 
     // Drawn behind the window, like the dock items
     ImDrawList* draw_list = ImGui::GetBackgroundDrawList();
-    if (hovered || show_performance_panel) {
+    if (hovered || cards[int(UI_Card::performance)].open) {
         draw_list->AddRectFilled(button_min, button_max, IM_COL32(255, 255, 255, 26), 10.f * scale);
     }
 
@@ -264,117 +298,25 @@ void UI::draw_fps()
     }
 }
 
-// Begins a window with the surface of a card and draws its shadow
+// Begins the window of a card and draws its surface
 static void begin_card_window(const char* name, ImVec2 pos, ImVec2 size)
 {
     const float rounding = 14.5f * ui_scale();
+    const ImVec2 card_max = {pos.x + size.x, pos.y + size.y};
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(size);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, rounding);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, UI_Color_Card);
-    ImGui::PushStyleColor(ImGuiCol_Border, UI_Color_Hairline);
     ImGui::Begin(name, nullptr, overlay_window_flags);
-    ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(2);
 
-    ui_draw_panel_shadow(ImGui::GetBackgroundDrawList(), pos, {pos.x + size.x, pos.y + size.y}, rounding);
-}
-
-void UI::draw_performance_panel()
-{
-    const float scale = ui_scale();
-    const float text_size = roundf(19.3f * scale);
-    const float title_size = roundf(15.f * scale);
-    const float total_size = roundf(16.4f * scale);
-    const float line_size = roundf(17.4f * scale);
-
-    const float panel_padding = 8.f * scale;
-    const float text_margin = 15.5f * scale;
-    const float row_height = roundf(33.f * scale);
-    const float row_padding = 9.5f * scale;
-    const float row_rounding = 9.f * scale;
-    const float marker_size = 8.f * scale;
-    const float gap = 10.f * scale;
-    const float title_height = roundf(16.f * scale);
-    const float line_height = roundf(17.f * scale);
-    const float line_pitch = roundf(21.3f * scale);
-    const float indent = 14.5f * scale;
-
-    int row_count = 0;
-    for (const UI_Param& param : params) {
-        if (param.card == UI_Card::performance) {
-            row_count++;
-        }
-    }
-    // The first timer line is the frame timer, it is shown in the title
-    const int line_count = int(timer_lines.size()) - 1;
-
-    // Distances from the top of the panel
-    const float rule_top = roundf(panel_padding + float(row_count) * row_height + 5.8f * scale);
-    const float title_top = rule_top + 1.f + roundf(8.f * scale);
-    const float lines_top = title_top + title_height + roundf(8.f * scale);
-
-    const float width = roundf(304.5f * scale);
-    const float height = roundf(lines_top + float(line_count) * line_pitch + 10.f * scale);
-    const ImVec2 panel_min = {roundf(ImGui::GetIO().DisplaySize.x - 14.5f * scale) - width, roundf(56.5f * scale)};
-    const ImVec2 panel_max = {panel_min.x + width, panel_min.y + height};
-    begin_card_window("Performance", panel_min, {width, height});
+    // The shadow reaches outside the window and falls on the cards behind it
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
-
-    float row_top = panel_min.y + panel_padding;
-    for (UI_Param& param : params) {
-        if (param.card != UI_Card::performance) {
-            continue;
-        }
-        ASSERT(param.type == UI_Param_Type::toggle);
-        bool* value = (bool*)param.value;
-
-        const ImVec2 row_min = {panel_min.x + panel_padding, row_top};
-        const ImVec2 row_max = {panel_max.x - panel_padding, row_top + row_height};
-        ImGui::SetCursorScreenPos(row_min);
-        ImGui::PushID(&param);
-        if (ImGui::InvisibleButton("row", {row_max.x - row_min.x, row_height})) {
-            *value = !*value;
-            param.changed = true;
-        }
-        ImGui::PopID();
-        if (ImGui::IsItemHovered()) {
-            draw_list->AddRectFilled(row_min, row_max, IM_COL32(255, 255, 255, 18), row_rounding);
-        }
-
-        const float marker_x = row_min.x + row_padding;
-        ui_draw_marker(draw_list, {marker_x + marker_size / 2.f, (row_min.y + row_max.y) / 2.f}, marker_size, *value);
-        const float baseline = ui_get_centered_baseline(row_min.y, row_max.y, text_size);
-        ui_draw_text(draw_list, ui_fonts.text, text_size, {marker_x + marker_size + gap, baseline}, UI_Color_Text, param.label);
-        row_top += row_height;
-    }
-
-    const float left = panel_min.x + text_margin;
-    const float right = panel_max.x - text_margin;
-    draw_list->AddRectFilled({left, panel_min.y + rule_top}, {right, panel_min.y + rule_top + 1.f}, UI_Color_Hairline);
-
-    char duration_text[32];
-    snprintf(duration_text, sizeof(duration_text), "%.2f ms", timer_lines[0].duration_ms);
-    const float title_baseline = ui_get_centered_baseline(panel_min.y + title_top, panel_min.y + title_top + title_height, total_size);
-    ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {left, title_baseline}, UI_Color_Text_Faint, "GPU FRAME", scale);
-    ui_draw_text(draw_list, ui_fonts.numbers, total_size, {right - ui_get_text_width(ui_fonts.numbers, total_size, duration_text), title_baseline},
-        UI_Color_Text_Dim, duration_text);
-
-    for (int i = 0; i < line_count; i++) {
-        const Timer_Line& line = timer_lines[i + 1];
-        const float line_top = panel_min.y + lines_top + float(i) * line_pitch;
-        const float baseline = ui_get_centered_baseline(line_top, line_top + line_height, line_size);
-
-        // Timers nested deeper than the first level are indented under their parent
-        const float name_x = left + float(line.depth - 1) * indent;
-        ui_draw_text(draw_list, ui_fonts.text, line_size, {name_x, baseline}, UI_Color_Text_Dim, line.name);
-
-        snprintf(duration_text, sizeof(duration_text), "%.2f ms", line.duration_ms);
-        const float duration_x = right - ui_get_text_width(ui_fonts.numbers, line_size, duration_text);
-        ui_draw_text(draw_list, ui_fonts.numbers, line_size, {duration_x, baseline}, UI_Color_Text, duration_text);
-    }
-    ImGui::End();
+    draw_list->PushClipRectFullScreen();
+    ui_draw_panel_shadow(draw_list, pos, card_max, rounding);
+    draw_list->PopClipRect();
+    draw_list->AddRectFilled(pos, card_max, UI_Color_Card, rounding);
+    draw_list->AddRect(pos, card_max, UI_Color_Hairline, rounding);
 }
 
 static const char* get_card_title(UI_Card card)
@@ -390,6 +332,9 @@ static const char* get_card_title(UI_Card card)
     }
     if (card == UI_Card::reference) {
         return "CPU REFERENCE";
+    }
+    if (card == UI_Card::performance) {
+        return "PERFORMANCE";
     }
     ASSERT(false);
     return "";
@@ -433,8 +378,20 @@ static int get_dragged_value(Span<const int> snap_values, int start_value, int s
     return snap_values[clamp(index, 0, int(snap_values.size()) - 1)];
 }
 
-void UI::draw_card()
+static void set_card_place(UI_Card_State& state, ImVec2 card_min, ImVec2 card_max)
 {
+    const float scale = ui_scale();
+    const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+    const float right = display_size.x - card_max.x;
+    const float bottom = display_size.y - card_max.y;
+    state.from_right = right < card_min.x;
+    state.from_bottom = bottom < card_min.y;
+    state.edge_distance = {(state.from_right ? right : card_min.x) / scale, (state.from_bottom ? bottom : card_min.y) / scale};
+}
+
+void UI::draw_card(UI_Card card)
+{
+    UI_Card_State& state = cards[int(card)];
     const float scale = ui_scale();
     const float text_size = roundf(19.3f * scale);
     const float title_size = roundf(15.f * scale);
@@ -442,6 +399,7 @@ void UI::draw_card()
     enum class Row_Type
     {
         option,
+        toggle,
         number,
         action,
         primary_action
@@ -459,7 +417,7 @@ void UI::draw_card()
     };
     Array<Row> rows;
     for (UI_Param& param : params) {
-        if (param.card != open_card) {
+        if (param.card != card) {
             continue;
         }
         if (param.type == UI_Param_Type::choice) {
@@ -468,17 +426,21 @@ void UI::draw_card()
                 rows.add({Row_Type::option, param.options[i], key, &param, int(i)});
             }
         }
+        else if (param.type == UI_Param_Type::toggle) {
+            rows.add({Row_Type::toggle, param.label, ImGuiKey_None, &param});
+        }
         else if (param.type == UI_Param_Type::number) {
             rows.add({Row_Type::number, param.label, ImGuiKey_None, &param});
         }
     }
     for (UI_Action& action : actions) {
-        if (action.card == open_card) {
+        if (action.card == card) {
             rows.add({action.primary ? Row_Type::primary_action : Row_Type::action, action.label, action.key, nullptr, 0, &action});
         }
     }
 
     const float card_padding = 8.f * scale;
+    const float text_margin = 15.5f * scale;
     const float rows_top = roundf(30.5f * scale);
     const float row_height = roundf(33.f * scale);
     const float row_padding = 9.5f * scale;
@@ -509,7 +471,7 @@ void UI::draw_card()
                 snprintf(number_text, sizeof(number_text), "%d", *(int*)row.param->value);
                 width += gap + ui_get_text_width(ui_fonts.numbers, text_size, number_text);
             }
-            if (row.type == Row_Type::option) {
+            if (row.type == Row_Type::option || row.type == Row_Type::toggle) {
                 width += marker_size + gap;
             }
             row.height = row_height;
@@ -519,7 +481,7 @@ void UI::draw_card()
         card_width = max(card_width, width + 2.f * card_padding);
     }
 
-    const char* note = get_card_note(open_card);
+    const char* note = get_card_note(card);
     const float note_size = roundf(16.4f * scale);
     const float note_margin = 8.f * scale;
     float note_top = 0.f;
@@ -528,23 +490,77 @@ void UI::draw_card()
         card_height = note_top + note_size + 4.3f * scale;
         card_width = max(card_width, ui_get_text_width(ui_fonts.text, note_size, note) + 2.f * (note_margin + card_padding));
     }
+
+    // The performance card lists the GPU timers under its rows.
+    // The first timer line is the frame timer, it is shown in the title of the list
+    const float timers_title_height = roundf(16.f * scale);
+    const float timer_line_pitch = roundf(21.3f * scale);
+    int timer_line_count = 0;
+    float timers_rule_top = 0.f;
+    float timers_title_top = 0.f;
+    float timer_lines_top = 0.f;
+    if (card == UI_Card::performance) {
+        timer_line_count = int(timer_lines.size()) - 1;
+        timers_rule_top = roundf(card_height + 5.8f * scale);
+        timers_title_top = timers_rule_top + 1.f + roundf(8.f * scale);
+        timer_lines_top = timers_title_top + timers_title_height + roundf(8.f * scale);
+        card_height = timer_lines_top + float(timer_line_count) * timer_line_pitch + 2.f * scale;
+        card_width = max(card_width, 304.5f * scale);
+    }
     card_width = roundf(card_width);
     card_height = roundf(card_height + card_padding);
 
-    // The card is centered under the anchor and kept inside the window
     const float margin = 8.f * scale;
     const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+    const ImVec2 mouse_pos = ImGui::GetIO().MousePos;
     ImVec2 card_min;
-    card_min.x = clamp(open_card_anchor.x - card_width / 2.f, margin, max(margin, display_size.x - card_width - margin));
-    card_min.y = clamp(open_card_anchor.y + margin, margin, max(margin, display_size.y - card_height - margin));
+    if (dragged_card == card) {
+        card_min = {mouse_pos.x - drag_offset.x, mouse_pos.y - drag_offset.y};
+    }
+    else if (state.pinned) {
+        card_min.x = state.from_right ? display_size.x - state.edge_distance.x * scale - card_width : state.edge_distance.x * scale;
+        card_min.y = state.from_bottom ? display_size.y - state.edge_distance.y * scale - card_height : state.edge_distance.y * scale;
+    }
+    else if (card == UI_Card::performance) {
+        card_min = {display_size.x - performance_card_place.x * scale - card_width, performance_card_place.y * scale};
+    }
+    else {
+        card_min = {state.anchor.x - card_width / 2.f, state.anchor.y + margin};
+    }
+    // The card is kept inside the window
+    card_min.x = clamp(card_min.x, margin, max(margin, display_size.x - card_width - margin));
+    card_min.y = clamp(card_min.y, margin, max(margin, display_size.y - card_height - margin));
     card_min = {roundf(card_min.x), roundf(card_min.y)};
-
     const ImVec2 card_max = {card_min.x + card_width, card_min.y + card_height};
-    begin_card_window("Card", card_min, {card_width, card_height});
+    if (dragged_card == card) {
+        set_card_place(state, card_min, card_max);
+    }
+
+    begin_card_window(get_card_title(card), card_min, {card_width, card_height});
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
     const float title_baseline = card_min.y + roundf(23.5f * scale);
-    ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {card_min.x + 15.5f * scale, title_baseline},
-        UI_Color_Text_Faint, get_card_title(open_card), scale);
+    ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {card_min.x + text_margin, title_baseline},
+        UI_Color_Text_Faint, get_card_title(card), scale);
+
+    const float pin_button_size = roundf(22.f * scale);
+    const ImVec2 pin_min = {card_max.x - card_padding - pin_button_size, card_min.y + roundf(8.5f * scale)};
+    const ImVec2 pin_max = {pin_min.x + pin_button_size, pin_min.y + pin_button_size};
+    ImGui::SetCursorScreenPos(pin_min);
+    if (ImGui::InvisibleButton("pin", {pin_button_size, pin_button_size})) {
+        if (state.pinned) {
+            // Only one card that is not pinned is open at a time
+            close_unpinned_card();
+            state.pinned = false;
+        }
+        else {
+            state.pinned = true;
+            set_card_place(state, card_min, card_max);
+        }
+    }
+    if (ImGui::IsItemHovered()) {
+        draw_list->AddRectFilled(pin_min, pin_max, IM_COL32(255, 255, 255, 26), 6.f * scale);
+    }
+    ui_draw_pin(draw_list, {(pin_min.x + pin_max.x) / 2.f, (pin_min.y + pin_max.y) / 2.f}, 14.5f * scale, state.pinned);
 
     for (size_t i = 0; i < rows.size(); i++) {
         const Row& row = rows[i];
@@ -572,7 +588,7 @@ void UI::draw_card()
             // Inset so the scaled border stays inside the button
             const float inset = (scale - 1.f) / 2.f;
             draw_list->AddRect({row_min.x + inset, row_min.y + inset}, {row_max.x - inset, row_max.y - inset},
-                ImGui::GetColorU32(UI_Color_Reference, 0.38f), button_rounding - inset, 0, scale);
+                ImGui::GetColorU32(UI_Color_Reference, 0.38f), button_rounding - inset, scale);
 
             ui_draw_text(draw_list, ui_fonts.text_semibold, text_size, {row_min.x + button_padding, baseline}, UI_Color_Reference, row.label);
             if (row.key != ImGuiKey_None) {
@@ -590,6 +606,15 @@ void UI::draw_card()
                     set_value(*row.param, row.option);
                 }
                 ui_draw_marker(draw_list, {x + marker_size / 2.f, center_y}, marker_size, *(int*)row.param->value == row.option);
+                x += marker_size + gap;
+            }
+            else if (row.type == Row_Type::toggle) {
+                bool* value = (bool*)row.param->value;
+                if (clicked) {
+                    *value = !*value;
+                    row.param->changed = true;
+                }
+                ui_draw_marker(draw_list, {x + marker_size / 2.f, center_y}, marker_size, *value);
                 x += marker_size + gap;
             }
             else if (row.type == Row_Type::number) {
@@ -638,6 +663,51 @@ void UI::draw_card()
     if (note) {
         const float note_baseline = card_min.y + note_top + ui_fonts.text->GetFontBaked(note_size)->Ascent;
         ui_draw_text(draw_list, ui_fonts.text, note_size, {card_min.x + card_padding + note_margin, note_baseline}, UI_Color_Text_Faint, note);
+    }
+    if (card == UI_Card::performance) {
+        const float total_size = roundf(16.4f * scale);
+        const float line_size = roundf(17.4f * scale);
+        const float line_height = roundf(17.f * scale);
+        const float indent = 14.5f * scale;
+        const float left = card_min.x + text_margin;
+        const float right = card_max.x - text_margin;
+
+        const float rule_top = card_min.y + timers_rule_top;
+        draw_list->AddRectFilled({left, rule_top}, {right, rule_top + 1.f}, UI_Color_Hairline);
+
+        char duration_text[32];
+        snprintf(duration_text, sizeof(duration_text), "%.2f ms", timer_lines[0].duration_ms);
+        const float title_top = card_min.y + timers_title_top;
+        const float baseline = ui_get_centered_baseline(title_top, title_top + timers_title_height, total_size);
+        ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {left, baseline}, UI_Color_Text_Faint, "GPU FRAME", scale);
+        ui_draw_text(draw_list, ui_fonts.numbers, total_size, {right - ui_get_text_width(ui_fonts.numbers, total_size, duration_text), baseline},
+            UI_Color_Text_Dim, duration_text);
+
+        for (int i = 0; i < timer_line_count; i++) {
+            const Timer_Line& line = timer_lines[i + 1];
+            const float line_top = card_min.y + timer_lines_top + float(i) * timer_line_pitch;
+            const float line_baseline = ui_get_centered_baseline(line_top, line_top + line_height, line_size);
+
+            // Timers nested deeper than the first level are indented under their parent
+            const float name_x = left + float(line.depth - 1) * indent;
+            ui_draw_text(draw_list, ui_fonts.text, line_size, {name_x, line_baseline}, UI_Color_Text_Dim, line.name);
+
+            snprintf(duration_text, sizeof(duration_text), "%.2f ms", line.duration_ms);
+            const float duration_x = right - ui_get_text_width(ui_fonts.numbers, line_size, duration_text);
+            ui_draw_text(draw_list, ui_fonts.numbers, line_size, {duration_x, line_baseline}, UI_Color_Text, duration_text);
+        }
+    }
+
+    // A pinned card is moved by any part of it that is not a row or a button.
+    // This button is the last item, so the rows and buttons take the mouse first
+    ImGui::SetCursorScreenPos(card_min);
+    ImGui::InvisibleButton("card", {card_width, card_height});
+    if (ImGui::IsItemActivated() && state.pinned) {
+        dragged_card = card;
+        drag_offset = {mouse_pos.x - card_min.x, mouse_pos.y - card_min.y};
+    }
+    if (dragged_card == card) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
     ImGui::End();
 }
@@ -713,7 +783,7 @@ void UI::draw_dock()
     ImGui::SetNextWindowPos(dock_min);
     ImGui::SetNextWindowSize({dock_width, height});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-    ImGui::Begin("Dock", nullptr, overlay_window_flags | ImGuiWindowFlags_NoBackground);
+    ImGui::Begin("Dock", nullptr, dock_window_flags);
     ImGui::PopStyleVar();
 
     // The items are drawn behind the window, the window only takes the mouse input
@@ -731,22 +801,26 @@ void UI::draw_dock()
             draw_list->AddRectFilled({item.separator_x, separator_y}, {item.separator_x + separator_width, separator_y + separator_height}, UI_Color_Hairline);
         }
 
+        if (item.card != UI_Card::none) {
+            // The anchor follows the item until the card opens under it
+            UI_Card_State& state = cards[int(item.card)];
+            if (!state.open || state.pinned) {
+                state.anchor = {(item_min.x + item_max.x) / 2.f, item_max.y};
+            }
+        }
+
         ImGui::SetCursorScreenPos(item_min);
         ImGui::PushID(i);
         if (ImGui::InvisibleButton("item", {item.width, height})) {
             if (item.card == UI_Card::none) {
                 *item.requested = true;
             }
-            else if (open_card == item.card) {
-                open_card = UI_Card::none;
-            }
             else {
-                open_card = item.card;
-                open_card_anchor = {(item_min.x + item_max.x) / 2.f, item_max.y};
+                toggle_card(item.card);
             }
         }
         ImGui::PopID();
-        const bool card_open = item.card != UI_Card::none && open_card == item.card;
+        const bool card_open = item.card != UI_Card::none && cards[int(item.card)].open;
         if (ImGui::IsItemHovered() || card_open) {
             draw_list->AddRectFilled(item_min, item_max, IM_COL32(255, 255, 255, 28), height / 2.f);
         }
@@ -781,24 +855,35 @@ void UI::run_imgui()
 
     handle_shortcuts();
 
-    if (!show_ui || !scene_loaded) {
-        open_card = UI_Card::none;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        dragged_card = UI_Card::none;
+    }
+    if (!show_ui) {
+        close_unpinned_card();
     }
 
     if (show_ui) {
-        refresh_stats();
-        draw_fps();
-        if (show_performance_panel) {
-            draw_performance_panel();
+        // A click on the image closes the card that is not pinned
+        if (ImGui::IsMouseClicked(0) && !ImGui::GetIO().WantCaptureMouse) {
+            close_unpinned_card();
         }
 
-        // A click on the image closes the card
-        if (ImGui::IsMouseClicked(0) && !ImGui::GetIO().WantCaptureMouse) {
-            open_card = UI_Card::none;
-        }
+        refresh_stats();
+        draw_fps();
         draw_dock();
-        if (open_card != UI_Card::none) {
-            draw_card();
+
+        for (int i = int(UI_Card::none) + 1; i < int(UI_Card::count); i++) {
+            UI_Card_State& state = cards[i];
+
+            // Cards of the dock are hidden while no scene is loaded.
+            // A pinned card stays open and comes back with the scene
+            const bool hidden = !scene_loaded && UI_Card(i) != UI_Card::performance;
+            if (hidden && !state.pinned) {
+                state.open = false;
+            }
+            if (state.open && !hidden) {
+                draw_card(UI_Card(i));
+            }
         }
     }
 }

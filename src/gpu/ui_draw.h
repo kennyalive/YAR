@@ -44,5 +44,8 @@ void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float devi
 // Draws the marker of a row: a glowing dot when on, a ring when off
 void ui_draw_marker(ImDrawList* draw_list, ImVec2 center, float size, bool on);
 
+// Draws a pin in a square of the given size: filled when on, an outline when off
+void ui_draw_pin(ImDrawList* draw_list, ImVec2 center, float size, bool on);
+
 float ui_get_key_box_width(ImGuiKeyChord key);
 void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key);

@@ -26,7 +26,23 @@ enum class UI_Card
     technique,
     sampling,
     reference,
-    performance // the panel under the FPS counter
+    performance, // opened by the FPS counter
+    count
+};
+
+struct UI_Card_State
+{
+    bool open = false;
+
+    // A pinned card stays open at a click on the image and at Esc.
+    // It keeps its distances to the nearest edges of the window
+    bool pinned = false;
+    bool from_right = false;
+    bool from_bottom = false;
+    Vector2 edge_distance; // in pixels at 100% scale
+
+    // A card that is not pinned opens centered under this point of its dock item
+    Vector2 anchor;
 };
 
 enum class UI_Param_Type
@@ -116,12 +132,12 @@ struct UI
     Array<UI_Action> actions;
     bool can_render_reference = false;
 
-    UI_Card open_card = UI_Card::none;
-    Vector2 open_card_anchor; // the card is centered under this point
+    UI_Card_State cards[int(UI_Card::count)];
+
+    UI_Card dragged_card = UI_Card::none;
+    Vector2 drag_offset; // from the corner of the dragged card to the pointer
 
     int drag_start_value = 0;
-
-    bool show_performance_panel = false;
 
     // Refreshed a few times per second to keep the digits readable
     double stats_refresh_time = -1.0;
@@ -135,10 +151,11 @@ struct UI
     Array<Timer_Line> timer_lines;
 
 private:
+    void close_unpinned_card();
+    void toggle_card(UI_Card card);
     void handle_shortcuts();
     void refresh_stats();
     void draw_fps();
-    void draw_performance_panel();
-    void draw_card();
+    void draw_card(UI_Card card);
     void draw_dock();
 };

@@ -288,6 +288,33 @@ void ui_draw_marker(ImDrawList* draw_list, ImVec2 center, float size, bool on)
     }
 }
 
+void ui_draw_pin(ImDrawList* draw_list, ImVec2 center, float size, bool on)
+{
+    // Outline of the head and the ends of the needle, in a square of 16 units
+    static const ImVec2 head[] = {
+        {9.6f, 2.4f}, {13.6f, 6.4f}, {11.6f, 7.1f}, {9.5f, 9.2f}, {9.8f, 12.f},
+        {8.6f, 13.1f}, {2.9f, 7.4f}, {4.f, 6.2f}, {6.8f, 6.5f}, {8.9f, 4.4f}
+    };
+    static const ImVec2 needle[] = {{5.6f, 10.4f}, {2.5f, 13.5f}};
+
+    const float unit = size / 16.f;
+    const ImVec2 origin = {center.x - size / 2.f, center.y - size / 2.f};
+    const ImU32 color = on ? UI_Color_Accent : UI_Color_Text_Faint;
+    const float thickness = 1.4f * unit;
+
+    ImVec2 points[array_size(head)];
+    const int point_count = int(array_size(points));
+    for (int i = 0; i < point_count; i++) {
+        points[i] = {origin.x + head[i].x * unit, origin.y + head[i].y * unit};
+    }
+    if (on) {
+        draw_list->AddConcavePolyFilled(points, point_count, color);
+    }
+    draw_list->AddPolyline(points, point_count, color, thickness, ImDrawFlags_Closed);
+    draw_list->AddLine({origin.x + needle[0].x * unit, origin.y + needle[0].y * unit},
+        {origin.x + needle[1].x * unit, origin.y + needle[1].y * unit}, color, thickness);
+}
+
 struct Key_Box
 {
     char name[32]; // "Ctrl+O" for example
