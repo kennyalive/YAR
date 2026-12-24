@@ -175,6 +175,8 @@ struct UI
     Array<Timer_Line> timer_lines;
 
 private:
+    void load_settings();
+    void save_settings();
     void close_unpinned_card();
     void toggle_card(UI_Card card);
     void toggle_console();

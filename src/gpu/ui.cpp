@@ -2,7 +2,7 @@
 #include "ui_draw.h"
 
 #include "gpu/vk.h"
-#include "lib/minilib_platform.h"
+#include "lib/common.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_vulkan.h"
@@ -12,6 +12,9 @@ static const char* renderer_names[] = {"Path tracing", "Direct lighting"};
 static const ImGuiKey renderer_keys[] = {ImGuiKey_1, ImGuiKey_2};
 
 static const int reference_sample_counts[] = {1, 4, 16, 64, 256, 1024, 4096};
+
+// Names in the settings file, in the order of UI_Card
+static const char* card_names[int(UI_Card::count)] = {"none", "project", "technique", "sampling", "reference", "performance", "custom"};
 
 static const ImGuiWindowFlags overlay_window_flags =
     ImGuiWindowFlags_NoDecoration |
@@ -111,6 +114,7 @@ void UI::initialize(GLFWwindow* window)
         {"Quit", UI_Card::none, ImGuiMod_Ctrl | ImGuiKey_Q, &requests.quit}
     };
     cards[int(UI_Card::performance)] = {.pinned = true, .from_right = true, .edge_distance = performance_card_place};
+    load_settings();
 }
 
 void UI::shutdown()
@@ -177,6 +181,75 @@ static bool is_key_chord_pressed(ImGuiKeyChord key_chord)
     return (ImGui::GetIO().KeyMods & ~ImGuiMod_Shift) == modifiers && ImGui::IsKeyPressed(key, false);
 }
 
+static String get_settings_path()
+{
+    return path_join(get_data_directory(), "ui_settings.txt");
+}
+
+void UI::load_settings()
+{
+    Scoped_File file = fs_open(get_settings_path(), "r");
+    if (!file) {
+        return;
+    }
+    // Only the cards listed in the file are pinned
+    for (UI_Card_State& state : cards) {
+        state.pinned = false;
+    }
+
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        char name[16], open[8], side_x[8], side_y[8];
+        Vector2 distance;
+        if (sscanf(line, "pinned %15s %7s %7s %f %7s %f", name, open, side_x, &distance.x, side_y, &distance.y) == 6) {
+            for (int i = int(UI_Card::none) + 1; i < int(UI_Card::count); i++) {
+                if (String_View(card_names[i]) == name) {
+                    cards[i] = {
+                        .open = String_View(open) == "open",
+                        .pinned = true,
+                        .from_right = String_View(side_x) == "right",
+                        .from_bottom = String_View(side_y) == "bottom",
+                        .edge_distance = distance
+                    };
+                }
+            }
+        }
+
+        char label[64];
+        if (sscanf(line, "custom %63[^\n]", label) == 1) {
+            for (UI_Param& param : params) {
+                if (param.card != UI_Card::none && String_View(param.label) == label) {
+                    custom_items.add({&param, nullptr});
+                }
+            }
+            for (UI_Action& action : actions) {
+                if (action.card != UI_Card::none && String_View(action.label) == label) {
+                    custom_items.add({nullptr, &action});
+                }
+            }
+        }
+    }
+}
+
+void UI::save_settings()
+{
+    Scoped_File file = fs_open(get_settings_path(), "w");
+    if (!file) {
+        return;
+    }
+    for (int i = int(UI_Card::none) + 1; i < int(UI_Card::count); i++) {
+        const UI_Card_State& state = cards[i];
+        if (state.pinned) {
+            fprintf(file, "pinned %s %s %s %g %s %g\n", card_names[i], state.open ? "open" : "closed",
+                state.from_right ? "right" : "left", state.edge_distance.x,
+                state.from_bottom ? "bottom" : "top", state.edge_distance.y);
+        }
+    }
+    for (const UI_Card_Item& item : custom_items) {
+        fprintf(file, "custom %s\n", item.param ? item.param->label : item.action->label);
+    }
+}
+
 void UI::close_unpinned_card()
 {
     for (UI_Card_State& state : cards) {
@@ -191,13 +264,15 @@ void UI::toggle_card(UI_Card card)
     UI_Card_State& state = cards[int(card)];
     if (state.open) {
         state.open = false;
-        return;
     }
-    // Only one card that is not pinned is open at a time
-    if (!state.pinned) {
-        close_unpinned_card();
+    else {
+        // Only one card that is not pinned is open at a time
+        if (!state.pinned) {
+            close_unpinned_card();
+        }
+        state.open = true;
     }
-    state.open = true;
+    save_settings();
 }
 
 void UI::toggle_console()
@@ -644,6 +719,7 @@ void UI::draw_card(UI_Card card)
             state.pinned = true;
             set_card_place(state, card_min, card_max);
         }
+        save_settings();
     }
     if (ImGui::IsItemHovered()) {
         draw_list->AddRectFilled(pin_min, pin_max, IM_COL32(255, 255, 255, 26), 6.f * scale);
@@ -670,6 +746,7 @@ void UI::draw_card(UI_Card card)
         const UI_Card_Item item = {row.param, row.action};
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
             add_or_remove_item(custom_items, item);
+            save_settings();
         }
         // Marks the rows that are in the custom card
         if (card != UI_Card::custom && find_item(custom_items, item) < custom_items.size()) {
@@ -1355,8 +1432,9 @@ void UI::run_imgui()
         show_ui = !show_ui;
         toggle_ui_requested = false;
     }
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    if (dragged_card != UI_Card::none && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         dragged_card = UI_Card::none;
+        save_settings();
     }
     if (!show_ui) {
         close_unpinned_card();
