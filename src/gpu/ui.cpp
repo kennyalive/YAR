@@ -1249,8 +1249,16 @@ void UI::draw_console()
     const Array<Console_Line> lines = find_console_lines(get_console_lines(), query);
     const int line_count = int(lines.size());
 
-    const int selection_step = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
-    console_selected_line = clamp(console_selected_line + selection_step, 0, max(line_count - 1, 0));
+    bool selection_moved = false;
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+        console_selected_line++;
+        selection_moved = true;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+        console_selected_line--;
+        selection_moved = true;
+    }
+    console_selected_line = clamp(console_selected_line, 0, max(line_count - 1, 0));
 
     // Takes Enter before the text field does
     const ImGuiInputFlags enter_flags = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverActive;
@@ -1280,11 +1288,14 @@ void UI::draw_console()
     const float width = roundf(min(507.5f * scale, 0.9f * display_size.x));
     const ImVec2 console_min = {roundf((display_size.x - width) / 2.f), roundf(0.15f * display_size.y)};
 
-    // Without matches one line is left for the message
     const float rule_top = console_min.y + field_height;
     const float list_top = rule_top + 1.f + list_padding;
     const float available_height = display_size.y - 8.f * scale - list_padding - list_top;
-    const float list_height = max(line_height, min(available_height, float(clamp(line_count, 1, max_visible_lines)) * line_height));
+
+    // Without matches one line is left for the message
+    const int visible_lines = clamp(line_count, 1, max_visible_lines);
+    const float max_list_height = max(line_height, available_height);
+    const float list_height = min(float(visible_lines) * line_height, max_list_height);
     const ImVec2 console_max = {console_min.x + width, list_top + list_height + list_padding};
 
     begin_panel_window("Console", console_min, {width, console_max.y - console_min.y});
@@ -1399,7 +1410,7 @@ void UI::draw_console()
         draw_console_line(draw_list, line, query, line_min, line_max);
         ImGui::EndDisabled();
     }
-    if (selection_step != 0) {
+    if (selection_moved) {
         const float selected_top = float(console_selected_line) * line_height;
         ImGui::SetScrollY(clamp(scroll, selected_top + line_height - list_height, selected_top));
     }
