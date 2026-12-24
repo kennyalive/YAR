@@ -14,7 +14,7 @@ static const ImGuiKey renderer_keys[] = {ImGuiKey_1, ImGuiKey_2};
 static const int reference_sample_counts[] = {1, 4, 16, 64, 256, 1024, 4096};
 
 // Names in the settings file, in the order of UI_Card
-static const char* card_names[int(UI_Card::count)] = {"none", "project", "technique", "sampling", "reference", "performance", "custom"};
+static const char* card_names[int(UI_Card::count)] = {"none", "project", "technique", "sampling", "reference", "performance"};
 
 static const ImGuiWindowFlags overlay_window_flags =
     ImGuiWindowFlags_NoDecoration |
@@ -214,20 +214,6 @@ void UI::load_settings()
                 }
             }
         }
-
-        char label[64];
-        if (sscanf(line, "custom %63[^\n]", label) == 1) {
-            for (UI_Param& param : params) {
-                if (param.card != UI_Card::none && String_View(param.label) == label) {
-                    custom_items.add({&param, nullptr});
-                }
-            }
-            for (UI_Action& action : actions) {
-                if (action.card != UI_Card::none && String_View(action.label) == label) {
-                    custom_items.add({nullptr, &action});
-                }
-            }
-        }
     }
 }
 
@@ -244,9 +230,6 @@ void UI::save_settings()
                 state.from_right ? "right" : "left", state.edge_distance.x,
                 state.from_bottom ? "bottom" : "top", state.edge_distance.y);
         }
-    }
-    for (const UI_Card_Item& item : custom_items) {
-        fprintf(file, "custom %s\n", item.param ? item.param->label : item.action->label);
     }
 }
 
@@ -440,9 +423,6 @@ static const char* get_card_title(UI_Card card)
     if (card == UI_Card::performance) {
         return "PERFORMANCE";
     }
-    if (card == UI_Card::custom) {
-        return "CUSTOM";
-    }
     ASSERT(false);
     return "";
 }
@@ -452,34 +432,7 @@ static const char* get_card_note(UI_Card card)
     if (card == UI_Card::project) {
         return "Or drop a .gltf or .pbrt file on the window.";
     }
-    if (card == UI_Card::custom) {
-        return "Right click a row in any card to add it here.";
-    }
     return nullptr;
-}
-
-// Returns the index of the item or the number of items if it is not found
-static size_t find_item(Span<const UI_Card_Item> items, const UI_Card_Item& item)
-{
-    for (size_t i = 0; i < items.size(); i++) {
-        if (items[i].param == item.param && items[i].action == item.action) {
-            return i;
-        }
-    }
-    return items.size();
-}
-
-static void add_or_remove_item(Array<UI_Card_Item>& items, const UI_Card_Item& item)
-{
-    const size_t index = find_item(items, item);
-    if (index == items.size()) {
-        items.add(item);
-        return;
-    }
-    for (size_t i = index + 1; i < items.size(); i++) {
-        items[i - 1] = items[i];
-    }
-    items.resize(items.size() - 1);
 }
 
 // Fractional index in snap_values, interpolated between neighbors
@@ -523,33 +476,12 @@ static void set_card_place(UI_Card_State& state, ImVec2 card_min, ImVec2 card_ma
     state.edge_distance = {(state.from_right ? right : card_min.x) / scale, (state.from_bottom ? bottom : card_min.y) / scale};
 }
 
-Array<UI_Card_Item> UI::get_card_items(UI_Card card)
-{
-    if (card == UI_Card::custom) {
-        return custom_items;
-    }
-    Array<UI_Card_Item> items;
-    for (UI_Param& param : params) {
-        if (param.card == card) {
-            items.add({&param, nullptr});
-        }
-    }
-    for (UI_Action& action : actions) {
-        if (action.card == card) {
-            items.add({nullptr, &action});
-        }
-    }
-    return items;
-}
-
 void UI::draw_card(UI_Card card)
 {
     UI_Card_State& state = cards[int(card)];
     const float scale = ui_scale();
     const float text_size = roundf(19.3f * scale);
     const float title_size = roundf(15.f * scale);
-
-    const Array<UI_Card_Item> items = get_card_items(card);
 
     enum class Row_Type
     {
@@ -571,13 +503,10 @@ void UI::draw_card(UI_Card card)
         float height;
     };
     Array<Row> rows;
-    for (const UI_Card_Item& item : items) {
-        if (item.action) {
-            UI_Action& action = *item.action;
-            rows.add({action.primary ? Row_Type::primary_action : Row_Type::action, action.label, action.key, nullptr, 0, &action});
+    for (UI_Param& param : params) {
+        if (param.card != card) {
             continue;
         }
-        UI_Param& param = *item.param;
         if (param.type == UI_Param_Type::choice) {
             for (size_t i = 0; i < param.options.size(); i++) {
                 const ImGuiKey key = param.option_keys.empty() ? ImGuiKey_None : param.option_keys[i];
@@ -589,6 +518,11 @@ void UI::draw_card(UI_Card card)
         }
         else if (param.type == UI_Param_Type::number) {
             rows.add({Row_Type::number, param.label, ImGuiKey_None, &param});
+        }
+    }
+    for (UI_Action& action : actions) {
+        if (action.card == card) {
+            rows.add({action.primary ? Row_Type::primary_action : Row_Type::action, action.label, action.key, nullptr, 0, &action});
         }
     }
 
@@ -608,20 +542,14 @@ void UI::draw_card(UI_Card card)
     char number_text[16];
     float card_width = 246.5f * scale;
     float card_height = rows_top;
-    bool below_button = false;
     for (Row& row : rows) {
-        const bool button = row.type == Row_Type::primary_action;
-        if (button || below_button) {
-            card_height += button_margin;
-        }
-        below_button = button;
-
         float width = 0.f;
         if (row.key != ImGuiKey_None) {
             width += gap + ui_get_key_box_width(row.key);
         }
-        if (button) {
+        if (row.type == Row_Type::primary_action) {
             width += ui_get_text_width(ui_fonts.text_semibold, text_size, row.label) + 2.f * button_padding;
+            card_height += button_margin;
             row.height = button_height;
         }
         else {
@@ -641,10 +569,6 @@ void UI::draw_card(UI_Card card)
     }
 
     const char* note = get_card_note(card);
-    // The custom card has a note only while it is empty
-    if (card == UI_Card::custom && !items.empty()) {
-        note = nullptr;
-    }
     const float note_size = roundf(16.4f * scale);
     const float note_margin = 8.f * scale;
     float note_top = 0.f;
@@ -742,19 +666,6 @@ void UI::draw_card(UI_Card card)
         ImGui::PopID();
         const bool hovered = ImGui::IsItemHovered();
         const bool pressed = ImGui::IsItemActive();
-
-        const UI_Card_Item item = {row.param, row.action};
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-            add_or_remove_item(custom_items, item);
-            save_settings();
-        }
-        // Marks the rows that are in the custom card
-        if (card != UI_Card::custom && find_item(custom_items, item) < custom_items.size()) {
-            const float mark_width = roundf(2.f * scale);
-            const float mark_height = roundf(16.7f * scale);
-            const ImVec2 mark_min = {roundf((row_max.x + card_max.x - mark_width) / 2.f), roundf(center_y - mark_height / 2.f)};
-            draw_list->AddRectFilled(mark_min, {mark_min.x + mark_width, mark_min.y + mark_height}, UI_Color_Accent, mark_width / 2.f);
-        }
 
         if (row.type == Row_Type::primary_action) {
             if (clicked) {
@@ -910,7 +821,7 @@ void UI::draw_dock()
         float width;
         float separator_x;
     };
-    Item items[5];
+    Item items[4];
     int item_count = 0;
     if (scene_loaded) {
         items[item_count++] = {.card = UI_Card::project, .text = project_name.data(), .font = ui_fonts.text_semibold, .color = UI_Color_Text, .dot = true};
@@ -918,7 +829,6 @@ void UI::draw_dock()
         items[item_count++] = {.card = UI_Card::sampling, .text = sample_count_text, .font = ui_fonts.numbers, .unit = "spp", .color = UI_Color_Text};
         items[item_count++] = {.card = UI_Card::reference, .text = "Reference", .font = ui_fonts.text_semibold,
             .color = reference_renderer_running ? UI_Color_Reference : UI_Color_Text, .separated = true};
-        items[item_count++] = {.card = UI_Card::custom, .text = "Custom", .font = ui_fonts.text_semibold, .color = UI_Color_Text};
     }
     else {
         items[item_count++] = {.requested = &requests.open_project, .text = "Open...", .font = ui_fonts.text_semibold, .color = UI_Color_Text};
@@ -1066,18 +976,23 @@ Array<Console_Line> UI::get_console_lines()
 {
     Array<Console_Line> lines;
     for (const Console_Group& group : console_groups) {
-        for (const UI_Card_Item& item : get_card_items(group.card)) {
-            if (item.action) {
-                lines.add({group.name, item.action->label, item.action->key, nullptr, 0, item.action});
+        for (UI_Param& param : params) {
+            if (param.card != group.card) {
+                continue;
             }
-            else if (item.param->type == UI_Param_Type::choice) {
-                for (size_t i = 0; i < item.param->options.size(); i++) {
-                    const ImGuiKey key = item.param->option_keys.empty() ? ImGuiKey_None : item.param->option_keys[i];
-                    lines.add({group.name, item.param->options[i], key, item.param, int(i)});
+            if (param.type == UI_Param_Type::choice) {
+                for (size_t i = 0; i < param.options.size(); i++) {
+                    const ImGuiKey key = param.option_keys.empty() ? ImGuiKey_None : param.option_keys[i];
+                    lines.add({group.name, param.options[i], key, &param, int(i)});
                 }
             }
             else {
-                lines.add({group.name, item.param->label, ImGuiKey_None, item.param});
+                lines.add({group.name, param.label, ImGuiKey_None, &param});
+            }
+        }
+        for (UI_Action& action : actions) {
+            if (action.card == group.card) {
+                lines.add({group.name, action.label, action.key, nullptr, 0, &action});
             }
         }
     }

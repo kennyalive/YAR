@@ -32,7 +32,6 @@ enum class UI_Card
     sampling,
     reference,
     performance, // opened by the FPS counter
-    custom, // rows collected by the user from the other cards
     count
 };
 
@@ -108,13 +107,6 @@ struct UI_Action
     }
 };
 
-// A parameter or an action shown in a card, the other pointer is null
-struct UI_Card_Item
-{
-    UI_Param* param;
-    UI_Action* action;
-};
-
 struct UI
 {
     void initialize(GLFWwindow* window);
@@ -148,7 +140,6 @@ struct UI
     bool can_render_reference = false;
 
     UI_Card_State cards[int(UI_Card::count)];
-    Array<UI_Card_Item> custom_items;
 
     UI_Card dragged_card = UI_Card::none;
     Vector2 drag_offset; // from the corner of the dragged card to the pointer
@@ -183,7 +174,6 @@ private:
     void handle_shortcuts();
     void refresh_stats();
     void draw_fps();
-    Array<UI_Card_Item> get_card_items(UI_Card card);
     void draw_card(UI_Card card);
     void draw_dock();
     Array<Console_Line> get_console_lines();
