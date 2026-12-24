@@ -9,6 +9,7 @@ constexpr ImU32 UI_Color_Hairline = IM_COL32(255, 255, 255, 33);
 constexpr ImU32 UI_Color_Card = IM_COL32(17, 26, 26, 240);
 constexpr ImU32 UI_Color_Accent = IM_COL32(111, 224, 195, 255);
 constexpr ImU32 UI_Color_Reference = IM_COL32(255, 185, 94, 255);
+constexpr ImU32 UI_Color_Warning = IM_COL32(255, 185, 94, 255);
 
 struct UI_Fonts
 {
@@ -46,6 +47,8 @@ void ui_draw_marker(ImDrawList* draw_list, ImVec2 center, float size, bool on);
 
 // Draws a pin in a square of the given size: filled when on, an outline when off
 void ui_draw_pin(ImDrawList* draw_list, ImVec2 center, float size, bool on);
+
+void ui_draw_magnifier(ImDrawList* draw_list, ImVec2 center, float size, ImU32 color);
 
 float ui_get_key_box_width(ImGuiKeyChord key);
 void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key);

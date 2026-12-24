@@ -135,6 +135,16 @@ bool string_equals_ignore_case(String_View a, String_View b)
     return true;
 }
 
+bool string_contains_ignore_case(String_View text, String_View part)
+{
+    for (size_t i = 0; i + part.size <= text.size; i++) {
+        if (string_equals_ignore_case({text.data + i, part.size}, part)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool string_starts_with(String_View text, String_View prefix)
 {
     return text.size >= prefix.size && String_View(text.data, prefix.size) == prefix;

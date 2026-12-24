@@ -26,8 +26,6 @@ public:
     void shutdown();
     void recreate_swapchain();
 
-    bool vsync_enabled() const { return ui.vsync; }
-
     void load_project(const String& input_file);
     void unload_project(); // does nothing if no project is loaded
 
@@ -44,9 +42,11 @@ private:
     void write_common_descriptors();
 
     void activate_renderer();
-    void handle_keys();
     void draw_frame();
     void draw_imgui();
+
+    void toggle_full_screen();
+    void write_camera_file();
 
 private:
     GLFWwindow* window = nullptr;

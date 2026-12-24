@@ -2,6 +2,7 @@
 #include "ui_draw.h"
 
 #include "gpu/vk.h"
+#include "lib/minilib_platform.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_vulkan.h"
@@ -53,16 +54,17 @@ static UI_Param choice_param(const char* label, UI_Card card, int* value, Span<c
     };
 }
 
-// The value the number has when the parameter is created becomes its default
-static UI_Param number_param(const char* label, UI_Card card, int* value, Span<const int> snap_values)
+static UI_Param number_param(const char* label, UI_Card card, int* value, int min_value, int max_value, Span<const int> snap_values)
 {
-    ASSERT(snap_values.size() >= 2);
+    ASSERT(snap_values.size() >= 2 || card == UI_Card::none);
     return {
         .label = label,
         .card = card,
         .type = UI_Param_Type::number,
         .value = value,
         .snap_values = snap_values,
+        .min_value = min_value,
+        .max_value = max_value,
         .default_value = *value
     };
 }
@@ -94,13 +96,19 @@ void UI::initialize(GLFWwindow* window)
     params = {
         choice_param("Renderer", UI_Card::technique, &rendering_algorithm, renderer_names, renderer_keys),
         toggle_param("Vertical sync", UI_Card::performance, &vsync),
-        number_param("Samples per pixel", UI_Card::reference, &ref_params.spp, reference_sample_counts)
+        number_param("Samples per pixel", UI_Card::reference, &ref_params.spp, 1, 4096, reference_sample_counts),
+        number_param("Reference threads", UI_Card::none, &ref_params.thread_count, 0, int(logical_processor_count()), {})
     };
     actions = {
         {"Open...", UI_Card::project, ImGuiMod_Ctrl | ImGuiKey_O, &requests.open_project},
-        {"Unload", UI_Card::project, ImGuiKey_None, &requests.unload_project},
-        {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation},
-        {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true}
+        {"Unload", UI_Card::project, ImGuiKey_None, &requests.unload_project, &scene_loaded},
+        {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation, &scene_loaded},
+        {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true},
+        {"Performance", UI_Card::none, ImGuiKey_P, &toggle_performance_requested},
+        {"Hide interface", UI_Card::none, ImGuiKey_F10, &toggle_ui_requested},
+        {"Full screen", UI_Card::none, ImGuiKey_F11, &requests.toggle_full_screen},
+        {"Write camera file", UI_Card::none, ImGuiKey_F1, &requests.write_camera_file, &scene_loaded},
+        {"Quit", UI_Card::none, ImGuiMod_Ctrl | ImGuiKey_Q, &requests.quit}
     };
     cards[int(UI_Card::performance)] = {.pinned = true, .from_right = true, .edge_distance = performance_card_place};
 }
@@ -137,6 +145,13 @@ static void set_value(UI_Param& param, int new_value)
     }
 }
 
+static void toggle_value(UI_Param& param)
+{
+    bool* value = (bool*)param.value;
+    *value = !*value;
+    param.changed = true;
+}
+
 static void trigger_action(UI_Action& action)
 {
     if (action.is_enabled()) {
@@ -153,6 +168,12 @@ static bool is_key_chord_pressed(ImGuiKeyChord key_chord)
     }
     const ImGuiKeyChord modifiers = key_chord & ImGuiMod_Mask_;
     const ImGuiKey key = ImGuiKey(key_chord & ~ImGuiMod_Mask_);
+
+    // A text field takes the keys that type or edit text
+    const bool function_key = key >= ImGuiKey_F1 && key <= ImGuiKey_F12;
+    if (ImGui::GetIO().WantCaptureKeyboard && !function_key && modifiers == ImGuiMod_None) {
+        return false;
+    }
     return (ImGui::GetIO().KeyMods & ~ImGuiMod_Shift) == modifiers && ImGui::IsKeyPressed(key, false);
 }
 
@@ -179,19 +200,28 @@ void UI::toggle_card(UI_Card card)
     state.open = true;
 }
 
+void UI::toggle_console()
+{
+    console_open = !console_open;
+    if (console_open) {
+        close_unpinned_card();
+        console_text[0] = 0;
+        console_new_text = nullptr;
+    }
+}
+
 void UI::handle_shortcuts()
 {
-    if (ImGui::GetIO().WantCaptureKeyboard) {
-        return;
-    }
-    if (is_key_chord_pressed(ImGuiKey_F10)) {
-        show_ui = !show_ui;
-    }
-    if (is_key_chord_pressed(ImGuiKey_Escape)) {
+    // Also works while the console has the keyboard
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         close_unpinned_card();
+        console_open = false;
     }
-    if (is_key_chord_pressed(ImGuiKey_P)) {
-        toggle_card(UI_Card::performance);
+    if (is_key_chord_pressed(ImGuiKey_Space) || is_key_chord_pressed(ImGuiKey_Slash)) {
+        toggle_console();
+    }
+    if (is_key_chord_pressed(ImGuiMod_Alt | ImGuiKey_Enter)) {
+        requests.toggle_full_screen = true;
     }
     for (UI_Param& param : params) {
         if (param.type != UI_Param_Type::choice) {
@@ -298,11 +328,10 @@ void UI::draw_fps()
     }
 }
 
-// Begins the window of a card and draws its surface
-static void begin_card_window(const char* name, ImVec2 pos, ImVec2 size)
+static void begin_panel_window(const char* name, ImVec2 pos, ImVec2 size)
 {
     const float rounding = 14.5f * ui_scale();
-    const ImVec2 card_max = {pos.x + size.x, pos.y + size.y};
+    const ImVec2 panel_max = {pos.x + size.x, pos.y + size.y};
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
@@ -310,13 +339,13 @@ static void begin_card_window(const char* name, ImVec2 pos, ImVec2 size)
     ImGui::Begin(name, nullptr, overlay_window_flags);
     ImGui::PopStyleVar(2);
 
-    // The shadow reaches outside the window and falls on the cards behind it
+    // The shadow reaches outside the window and falls on the panels behind it
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
     draw_list->PushClipRectFullScreen();
-    ui_draw_panel_shadow(draw_list, pos, card_max, rounding);
+    ui_draw_panel_shadow(draw_list, pos, panel_max, rounding);
     draw_list->PopClipRect();
-    draw_list->AddRectFilled(pos, card_max, UI_Color_Card, rounding);
-    draw_list->AddRect(pos, card_max, UI_Color_Hairline, rounding);
+    draw_list->AddRectFilled(pos, panel_max, UI_Color_Card, rounding);
+    draw_list->AddRect(pos, panel_max, UI_Color_Hairline, rounding);
 }
 
 static const char* get_card_title(UI_Card card)
@@ -419,6 +448,25 @@ static void set_card_place(UI_Card_State& state, ImVec2 card_min, ImVec2 card_ma
     state.edge_distance = {(state.from_right ? right : card_min.x) / scale, (state.from_bottom ? bottom : card_min.y) / scale};
 }
 
+Array<UI_Card_Item> UI::get_card_items(UI_Card card)
+{
+    if (card == UI_Card::custom) {
+        return custom_items;
+    }
+    Array<UI_Card_Item> items;
+    for (UI_Param& param : params) {
+        if (param.card == card) {
+            items.add({&param, nullptr});
+        }
+    }
+    for (UI_Action& action : actions) {
+        if (action.card == card) {
+            items.add({nullptr, &action});
+        }
+    }
+    return items;
+}
+
 void UI::draw_card(UI_Card card)
 {
     UI_Card_State& state = cards[int(card)];
@@ -426,22 +474,7 @@ void UI::draw_card(UI_Card card)
     const float text_size = roundf(19.3f * scale);
     const float title_size = roundf(15.f * scale);
 
-    Array<UI_Card_Item> items;
-    if (card == UI_Card::custom) {
-        items = custom_items;
-    }
-    else {
-        for (UI_Param& param : params) {
-            if (param.card == card) {
-                items.add({&param, nullptr});
-            }
-        }
-        for (UI_Action& action : actions) {
-            if (action.card == card) {
-                items.add({nullptr, &action});
-            }
-        }
-    }
+    const Array<UI_Card_Item> items = get_card_items(card);
 
     enum class Row_Type
     {
@@ -591,7 +624,7 @@ void UI::draw_card(UI_Card card)
         set_card_place(state, card_min, card_max);
     }
 
-    begin_card_window(get_card_title(card), card_min, {card_width, card_height});
+    begin_panel_window(get_card_title(card), card_min, {card_width, card_height});
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
     const float title_baseline = card_min.y + roundf(23.5f * scale);
     ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {card_min.x + text_margin, title_baseline},
@@ -676,12 +709,10 @@ void UI::draw_card(UI_Card card)
                 x += marker_size + gap;
             }
             else if (row.type == Row_Type::toggle) {
-                bool* value = (bool*)row.param->value;
                 if (clicked) {
-                    *value = !*value;
-                    row.param->changed = true;
+                    toggle_value(*row.param);
                 }
-                ui_draw_marker(draw_list, {x + marker_size / 2.f, center_y}, marker_size, *value);
+                ui_draw_marker(draw_list, {x + marker_size / 2.f, center_y}, marker_size, *(bool*)row.param->value);
                 x += marker_size + gap;
             }
             else if (row.type == Row_Type::number) {
@@ -846,7 +877,10 @@ void UI::draw_dock()
         item.width = roundf(width);
         x = item.left + item.width + item_gap;
     }
-    const float dock_width = x - item_gap - dock_min.x;
+    const float magnifier_width = roundf(34.f * scale);
+    const ImVec2 magnifier_min = {x, dock_min.y};
+    const ImVec2 magnifier_max = {x + magnifier_width, dock_min.y + height};
+    const float dock_width = magnifier_max.x - dock_min.x;
 
     ImGui::SetNextWindowPos(dock_min);
     ImGui::SetNextWindowSize({dock_width, height});
@@ -906,7 +940,397 @@ void UI::draw_dock()
             ui_draw_text_with_shadow(draw_list, ui_fonts.text, unit_size, {text_x, baseline}, UI_Color_Text_Faint, item.unit);
         }
     }
+
+    // On press, a release would reopen the console that the press closed
+    ImGui::SetCursorScreenPos(magnifier_min);
+    ImGui::InvisibleButton("magnifier", {magnifier_width, height});
+    if (ImGui::IsItemClicked()) {
+        toggle_console();
+    }
+    if (ImGui::IsItemHovered() || console_open) {
+        draw_list->AddRectFilled(magnifier_min, magnifier_max, IM_COL32(255, 255, 255, 28), height / 2.f);
+    }
+    ui_draw_magnifier(draw_list, {(magnifier_min.x + magnifier_max.x) / 2.f, (magnifier_min.y + magnifier_max.y) / 2.f}, 15.2f * scale, UI_Color_Text);
     ImGui::End();
+}
+
+struct Console_Group
+{
+    UI_Card card;
+    const char* name;
+};
+
+// The console lists the groups in this order
+static const Console_Group console_groups[] = {
+    {UI_Card::project, "Project"},
+    {UI_Card::technique, "Technique"},
+    {UI_Card::sampling, "Sampling"},
+    {UI_Card::reference, "Reference"},
+    {UI_Card::performance, "Performance"},
+    {UI_Card::none, "Application"}
+};
+
+struct Console_Line
+{
+    const char* group;
+    const char* label;
+    ImGuiKeyChord key;
+    UI_Param* param;
+    int option;
+    UI_Action* action;
+
+    bool is_number() const
+    {
+        return param && param->type == UI_Param_Type::number;
+    }
+};
+
+Array<Console_Line> UI::get_console_lines()
+{
+    Array<Console_Line> lines;
+    for (const Console_Group& group : console_groups) {
+        for (const UI_Card_Item& item : get_card_items(group.card)) {
+            if (item.action) {
+                lines.add({group.name, item.action->label, item.action->key, nullptr, 0, item.action});
+            }
+            else if (item.param->type == UI_Param_Type::choice) {
+                for (size_t i = 0; i < item.param->options.size(); i++) {
+                    const ImGuiKey key = item.param->option_keys.empty() ? ImGuiKey_None : item.param->option_keys[i];
+                    lines.add({group.name, item.param->options[i], key, item.param, int(i)});
+                }
+            }
+            else {
+                lines.add({group.name, item.param->label, ImGuiKey_None, item.param});
+            }
+        }
+    }
+    return lines;
+}
+
+// Words to search for and an optional value
+struct Console_Query
+{
+    Array<String_View> words;
+    bool has_value = false;
+    bool is_int = false;
+    int value = 0;
+
+    bool is_allowed_value(const UI_Param& param) const
+    {
+        return is_int && value >= param.min_value && value <= param.max_value;
+    }
+};
+
+static Console_Query parse_console_text(const char* text)
+{
+    Console_Query query;
+    for (const char* c = text; *c;) {
+        if (*c == ' ') {
+            c++;
+            continue;
+        }
+        const char* word = c;
+        while (*c && *c != ' ') {
+            c++;
+        }
+        query.words.add({word, size_t(c - word)});
+    }
+    // The last of several words can be a value
+    if (query.words.size() >= 2) {
+        const String_View word = query.words.last();
+        if (word.data[0] == '-' || (word.data[0] >= '0' && word.data[0] <= '9')) {
+            query.has_value = true;
+            query.is_int = string_parse_int(word, query.value);
+            query.words.resize(query.words.size() - 1);
+        }
+    }
+    return query;
+}
+
+// Lines that need the group name to match all words come last
+static Array<Console_Line> find_console_lines(const Array<Console_Line>& lines, const Console_Query& query)
+{
+    Array<Console_Line> found_by_label;
+    Array<Console_Line> found_by_group;
+    for (const Console_Line& line : lines) {
+        if (query.has_value && !line.is_number()) {
+            continue;
+        }
+        bool all_in_label = true;
+        bool all_in_line = true;
+        for (const String_View& word : query.words) {
+            const bool in_label = string_contains_ignore_case(line.label, word);
+            const bool in_group = string_contains_ignore_case(line.group, word);
+            all_in_label = all_in_label && in_label;
+            all_in_line = all_in_line && (in_label || in_group);
+        }
+        if (all_in_label) {
+            found_by_label.add(line);
+        }
+        else if (all_in_line) {
+            found_by_group.add(line);
+        }
+    }
+    found_by_label.add_all(found_by_group);
+    return found_by_label;
+}
+
+void UI::run_console_line(const Console_Line& line, const Console_Query& query)
+{
+    if (line.action) {
+        if (!line.action->is_enabled()) {
+            return;
+        }
+        trigger_action(*line.action);
+    }
+    else if (line.param->type == UI_Param_Type::choice) {
+        set_value(*line.param, line.option);
+    }
+    else if (line.param->type == UI_Param_Type::toggle) {
+        toggle_value(*line.param);
+    }
+    else if (!query.has_value) {
+        console_new_text = line.label;
+        return;
+    }
+    else if (query.is_allowed_value(*line.param)) {
+        set_value(*line.param, query.value);
+    }
+    else {
+        return;
+    }
+    console_open = false;
+}
+
+static void draw_console_line(ImDrawList* draw_list, const Console_Line& line, const Console_Query& query, ImVec2 line_min, ImVec2 line_max)
+{
+    const float scale = ui_scale();
+    const float text_size = roundf(19.3f * scale);
+    const float group_size = roundf(16.6f * scale);
+    const float padding = 10.f * scale;
+    const float label_offset = 97.5f * scale;
+    const float baseline = ui_get_centered_baseline(line_min.y, line_max.y, text_size);
+
+    ui_draw_text(draw_list, ui_fonts.text, group_size, {line_min.x + padding, baseline}, UI_Color_Text_Faint, line.group);
+    ui_draw_text(draw_list, ui_fonts.text, text_size, {line_min.x + label_offset, baseline}, UI_Color_Text, line.label);
+
+    float right = line_max.x - padding;
+    if (line.key != ImGuiKey_None) {
+        ui_draw_key_box(draw_list, right, (line_min.y + line_max.y) / 2.f, line.key);
+        right -= ui_get_key_box_width(line.key) + padding;
+    }
+    if (!line.param) {
+        return;
+    }
+
+    const UI_Param& param = *line.param;
+    char number_text[64];
+    const char* value_text = number_text;
+    ImFont* value_font = ui_fonts.numbers;
+    ImU32 value_color = UI_Color_Text_Dim;
+    if (param.type == UI_Param_Type::choice) {
+        value_text = *(int*)param.value == line.option ? "on" : "";
+    }
+    else if (param.type == UI_Param_Type::toggle) {
+        value_text = *(bool*)param.value ? "on" : "off";
+    }
+    else if (!query.has_value) {
+        snprintf(number_text, sizeof(number_text), "%d", *(int*)param.value);
+    }
+    else if (query.is_allowed_value(param)) {
+        snprintf(number_text, sizeof(number_text), "%d \xe2\x86\x92 %d", *(int*)param.value, query.value); // right arrow
+    }
+    else {
+        snprintf(number_text, sizeof(number_text), "must be %d to %d", param.min_value, param.max_value);
+        value_font = ui_fonts.text;
+        value_color = UI_Color_Warning;
+    }
+    const float value_left = right - ui_get_text_width(value_font, text_size, value_text);
+    ui_draw_text(draw_list, value_font, text_size, {value_left, baseline}, value_color, value_text);
+}
+
+// Replaces the text while the field is being edited
+static int update_console_text(ImGuiInputTextCallbackData* data)
+{
+    const char*& new_text = *(const char**)data->UserData;
+    if (new_text) {
+        data->DeleteChars(0, data->BufTextLen);
+        data->InsertChars(0, new_text);
+        data->InsertChars(data->BufTextLen, " ");
+        new_text = nullptr;
+    }
+    // ImGui selects the entire text on focus
+    if (data->EventActivated) {
+        data->SetSelection(data->BufTextLen, data->BufTextLen);
+    }
+    return 0;
+}
+
+void UI::draw_console()
+{
+    const Console_Query query = parse_console_text(console_text);
+    const Array<Console_Line> lines = find_console_lines(get_console_lines(), query);
+    const int line_count = int(lines.size());
+
+    const int selection_step = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
+    console_selected_line = clamp(console_selected_line + selection_step, 0, max(line_count - 1, 0));
+
+    // Takes Enter before the text field does
+    const ImGuiInputFlags enter_flags = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverActive;
+    const bool enter_pressed = ImGui::Shortcut(ImGuiKey_Enter, enter_flags) || ImGui::Shortcut(ImGuiKey_KeypadEnter, enter_flags);
+    if (line_count > 0) {
+        const Console_Line& line = lines[console_selected_line];
+        if (enter_pressed) {
+            run_console_line(line, query);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Tab)) {
+            console_new_text = line.label;
+        }
+    }
+    if (!console_open) {
+        return;
+    }
+
+    const float scale = ui_scale();
+    const float padding = 14.5f * scale;
+    const float gap = 10.f * scale;
+    const float field_height = roundf(47.f * scale);
+    const float list_padding = roundf(6.f * scale);
+    const float line_height = roundf(35.f * scale);
+    const int max_visible_lines = 8;
+
+    const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+    const float width = roundf(min(507.5f * scale, 0.9f * display_size.x));
+    const ImVec2 console_min = {roundf((display_size.x - width) / 2.f), roundf(0.15f * display_size.y)};
+
+    // Without matches one line is left for the message
+    const float rule_top = console_min.y + field_height;
+    const float list_top = rule_top + 1.f + list_padding;
+    const float available_height = display_size.y - 8.f * scale - list_padding - list_top;
+    const float list_height = max(line_height, min(available_height, float(clamp(line_count, 1, max_visible_lines)) * line_height));
+    const ImVec2 console_max = {console_min.x + width, list_top + list_height + list_padding};
+
+    begin_panel_window("Console", console_min, {width, console_max.y - console_min.y});
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+
+    const bool clicked_outside =
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !ImGui::IsWindowAppearing() &&
+        !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+
+    if (clicked_outside) {
+        console_open = false;
+    }
+
+    // Text field
+    {
+        const float field_text_size = roundf(22.2f * scale);
+        const float icon_size = 16.f * scale;
+        const float center_y = console_min.y + field_height / 2.f;
+        const float baseline = ui_get_centered_baseline(console_min.y, console_min.y + field_height, field_text_size);
+        const float text_left = roundf(console_min.x + padding + icon_size + gap);
+        const float text_right = console_max.x - padding - ui_get_key_box_width(ImGuiKey_Escape) - gap;
+
+        ui_draw_magnifier(draw_list, {console_min.x + padding + icon_size / 2.f, center_y}, icon_size, UI_Color_Text_Faint);
+        ui_draw_key_box(draw_list, console_max.x - padding, center_y, ImGuiKey_Escape);
+
+        ImGui::PushFont(ui_fonts.text, 22.2f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.f, 0.f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
+        ImGui::PushStyleColor(ImGuiCol_Text, UI_Color_Text);
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, UI_Color_Text_Faint);
+        ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImGui::GetColorU32(UI_Color_Accent, 0.3f));
+        ImGui::PushStyleColor(ImGuiCol_InputTextCursor, UI_Color_Accent);
+
+        ImGui::SetCursorScreenPos({text_left, roundf(baseline - ui_fonts.text->GetFontBaked(field_text_size)->Ascent)});
+        ImGui::SetNextItemWidth(text_right - text_left);
+        const bool edited = ImGui::InputTextWithHint("##text", "Type a command or a value, like samp 64", console_text, sizeof(console_text),
+            ImGuiInputTextFlags_CallbackAlways, update_console_text, &console_new_text);
+        // A new search starts at the top of the list
+        if (edited || ImGui::IsWindowAppearing()) {
+            console_selected_line = 0;
+            ImGui::SetNextWindowScroll({0.f, 0.f});
+        }
+        // Restores the focus after a click on a line
+        if (!ImGui::IsItemActive() && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            ImGui::SetKeyboardFocusHere(-1);
+        }
+        ImGui::PopStyleColor(5);
+        ImGui::PopStyleVar();
+        ImGui::PopFont();
+
+        if (!edited && !query.has_value && line_count > 0) {
+            const Console_Line& line = lines[console_selected_line];
+            if (line.is_number() && string_contains_ignore_case(console_text, line.label)) {
+                const float hint_left = text_left + ui_get_text_width(ui_fonts.text, field_text_size, console_text) + gap;
+                ui_draw_text(draw_list, ui_fonts.text, field_text_size, {hint_left, baseline}, UI_Color_Text_Faint, "enter a value");
+            }
+        }
+        draw_list->AddRectFilled({console_min.x, rule_top}, {console_max.x, rule_top + 1.f}, UI_Color_Hairline);
+    }
+
+    // List
+    const float content_height = float(line_count) * line_height;
+    const bool scrollable = content_height > list_height;
+    const float scrollbar_size = roundf(14.f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, scrollbar_size);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarPadding, roundf(3.f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 4.f * scale);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, IM_COL32_BLACK_TRANS);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, IM_COL32(255, 255, 255, 50));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, IM_COL32(255, 255, 255, 90));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, IM_COL32(255, 255, 255, 120));
+
+    ImGui::SetCursorScreenPos({console_min.x, list_top});
+    ImGui::SetNextWindowContentSize({0.f, content_height});
+    ImGui::BeginChild("lines", {width, list_height}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav |
+        (scrollable ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar));
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar(3);
+
+    draw_list = ImGui::GetWindowDrawList();
+    if (line_count == 0) {
+        const float text_size = roundf(19.3f * scale);
+        const float baseline = ui_get_centered_baseline(list_top, list_top + line_height, text_size);
+        ui_draw_text(draw_list, ui_fonts.text, text_size, {console_min.x + list_padding + gap, baseline}, UI_Color_Text_Faint, "No match");
+    }
+
+    const float scroll = ImGui::GetScrollY();
+    const float line_right = console_max.x - (scrollable ? scrollbar_size : list_padding);
+    const ImVec2 mouse_delta = ImGui::GetIO().MouseDelta;
+    const bool mouse_moved = mouse_delta.x != 0.f || mouse_delta.y != 0.f;
+
+    for (int i = 0; i < line_count; i++) {
+        const Console_Line& line = lines[i];
+        const ImVec2 line_min = {console_min.x + list_padding, list_top + float(i) * line_height - scroll};
+        const ImVec2 line_max = {line_right, line_min.y + line_height};
+
+        ImGui::BeginDisabled(line.action && !line.action->is_enabled());
+        ImGui::SetCursorScreenPos(line_min);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("line", {line_max.x - line_min.x, line_height})) {
+            run_console_line(line, query);
+        }
+        ImGui::PopID();
+
+        if (mouse_moved && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            console_selected_line = i;
+        }
+        if (i == console_selected_line) {
+            draw_list->AddRectFilled(line_min, line_max, ImGui::GetColorU32(UI_Color_Accent, 0.15f), 8.7f * scale);
+        }
+        draw_console_line(draw_list, line, query, line_min, line_max);
+        ImGui::EndDisabled();
+    }
+    if (selection_step != 0) {
+        const float selected_top = float(console_selected_line) * line_height;
+        ImGui::SetScrollY(clamp(scroll, selected_top + line_height - list_height, selected_top));
+    }
+    ImGui::EndChild();
+    ImGui::End();
+
+    // Also covers the frames when the text field has no focus
+    ImGui::SetNextFrameWantCaptureKeyboard(console_open);
 }
 
 void UI::run_imgui()
@@ -923,11 +1347,20 @@ void UI::run_imgui()
 
     handle_shortcuts();
 
+    if (toggle_performance_requested) {
+        toggle_card(UI_Card::performance);
+        toggle_performance_requested = false;
+    }
+    if (toggle_ui_requested) {
+        show_ui = !show_ui;
+        toggle_ui_requested = false;
+    }
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         dragged_card = UI_Card::none;
     }
     if (!show_ui) {
         close_unpinned_card();
+        console_open = false;
     }
 
     if (show_ui) {
@@ -939,19 +1372,21 @@ void UI::run_imgui()
         refresh_stats();
         draw_fps();
         draw_dock();
+        if (console_open) {
+            draw_console();
+        }
 
         for (int i = int(UI_Card::none) + 1; i < int(UI_Card::count); i++) {
-            UI_Card_State& state = cards[i];
+            if (scene_loaded || UI_Card(i) == UI_Card::performance) {
+                if (cards[i].open) {
+                    draw_card(UI_Card(i));
+                }
+            }
+        }
 
-            // Cards of the dock are hidden while no scene is loaded.
-            // A pinned card stays open and comes back with the scene
-            const bool hidden = !scene_loaded && UI_Card(i) != UI_Card::performance;
-            if (hidden && !state.pinned) {
-                state.open = false;
-            }
-            if (state.open && !hidden) {
-                draw_card(UI_Card(i));
-            }
+        // A pinned card stays open and comes back with the next scene
+        if (requests.unload_project) {
+            close_unpinned_card();
         }
     }
 }

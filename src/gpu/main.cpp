@@ -29,7 +29,6 @@ struct Window_State
     int width = 1600;
     int height = 1000;
     bool active = false;
-    bool vsync = false;
 };
 
 static Command_Line_Params parse_command_line(int argc, char** argv)
@@ -88,33 +87,6 @@ static void glfw_error_callback(int error, const char* description)
     fprintf(stderr, "GLFW error: %s\n", description);
 }
 
-static void glfw_key_callback(GLFWwindow* window, int key, int scancode, int action, int mods)
-{
-    if (action == GLFW_PRESS) {
-        if (key == GLFW_KEY_Q && mods == GLFW_MOD_CONTROL) {
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
-        } else if (key == GLFW_KEY_F11 || key == GLFW_KEY_ENTER && mods == GLFW_MOD_ALT) {
-            static int last_window_xpos, last_window_ypos;
-            static int last_window_width, last_window_height;
-
-            VK_CHECK(vkDeviceWaitIdle(vk.device));
-            GLFWmonitor* monitor = glfwGetWindowMonitor(window);
-            if (monitor == nullptr) {
-                Window_State* window_state = (Window_State*)glfwGetWindowUserPointer(window);
-                glfwGetWindowPos(window, &last_window_xpos, &last_window_ypos);
-                last_window_width = window_state->width;
-                last_window_height = window_state->height;
-
-                monitor = glfwGetPrimaryMonitor();
-                const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-                glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
-            } else {
-                glfwSetWindowMonitor(window, nullptr, last_window_xpos, last_window_ypos, last_window_width, last_window_height, 0);
-            }
-        }
-    }
-}
-
 static void glfw_drop_callback(GLFWwindow* window, int path_count, const char** paths)
 {
     Window_State* window_state = (Window_State*)glfwGetWindowUserPointer(window);
@@ -137,10 +109,7 @@ static void check_if_swapchain_needs_something(Window_State& window_state)
     YAR& yar = *window_state.yar;
 
     bool recreate_swapchain = false;
-    if (window_state.vsync != yar.vsync_enabled()) {
-        window_state.vsync = yar.vsync_enabled();
-        recreate_swapchain = true;
-    } else if (window_state.width != width || window_state.height != height) {
+    if (window_state.width != width || window_state.height != height) {
         window_state.width = width;
         window_state.height = height;
         recreate_swapchain = true;
@@ -194,7 +163,6 @@ static int run_realtime_renderer(const Command_Line_Params& params)
     window_state.window = glfwCreateWindow(window_state.width, window_state.height, "YAR", nullptr, nullptr);
     ASSERT(window_state.window != nullptr);
     set_caption_color(window_state.window);
-    glfwSetKeyCallback(window_state.window, glfw_key_callback);
     glfwSetDropCallback(window_state.window, glfw_drop_callback);
 
     YAR yar{};
@@ -202,7 +170,6 @@ static int run_realtime_renderer(const Command_Line_Params& params)
 
     window_state.yar = &yar;
     window_state.active = true;
-    window_state.vsync = yar.vsync_enabled();
     glfwSetWindowUserPointer(window_state.window, &window_state);
 
     if (params.ui_scale_percent > 0) {

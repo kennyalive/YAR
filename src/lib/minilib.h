@@ -13,7 +13,7 @@
 // Increment the version when committing changes to the minilib repository.
 // Project copies keep that version until the first local edit makes it
 // negative. Further local edits leave the negative version unchanged
-constexpr int MINILIB_VERSION = 1;
+constexpr int MINILIB_VERSION = -1;
 
 #include <stddef.h>
 #include <stdint.h>
@@ -474,6 +474,7 @@ bool operator<(String_View a, String_View b);
 
 // Ignores case for ASCII letters only
 bool string_equals_ignore_case(String_View a, String_View b);
+bool string_contains_ignore_case(String_View text, String_View part);
 
 bool string_starts_with(String_View text, String_View prefix);
 bool string_parse_int(String_View text, int32_t& result);

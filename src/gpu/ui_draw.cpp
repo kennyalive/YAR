@@ -315,6 +315,16 @@ void ui_draw_pin(ImDrawList* draw_list, ImVec2 center, float size, bool on)
         {origin.x + needle[1].x * unit, origin.y + needle[1].y * unit}, color, thickness);
 }
 
+void ui_draw_magnifier(ImDrawList* draw_list, ImVec2 center, float size, ImU32 color)
+{
+    // Lens and handle, in a square of 16 units
+    const float unit = size / 16.f;
+    const ImVec2 origin = {center.x - size / 2.f, center.y - size / 2.f};
+    const float thickness = 1.5f * unit;
+    draw_list->AddCircle({origin.x + 7.f * unit, origin.y + 7.f * unit}, 4.5f * unit, color, 0, thickness);
+    draw_list->AddLine({origin.x + 10.3f * unit, origin.y + 10.3f * unit}, {origin.x + 14.f * unit, origin.y + 14.f * unit}, color, thickness);
+}
+
 struct Key_Box
 {
     char name[32]; // "Ctrl+O" for example
@@ -326,8 +336,10 @@ struct Key_Box
 static Key_Box get_key_box(ImGuiKeyChord key)
 {
     const float scale = ui_scale();
+    const ImGuiKey main_key = ImGuiKey(key & ~ImGuiMod_Mask_);
+    const char* key_name = (main_key == ImGuiKey_Escape) ? "Esc" : ImGui::GetKeyName(main_key);
     Key_Box box;
-    snprintf(box.name, sizeof(box.name), "%s%s", (key & ImGuiMod_Ctrl) ? "Ctrl+" : "", ImGui::GetKeyName(ImGuiKey(key & ~ImGuiMod_Mask_)));
+    snprintf(box.name, sizeof(box.name), "%s%s", (key & ImGuiMod_Ctrl) ? "Ctrl+" : "", key_name);
     box.text_size = roundf(15.4f * scale);
     box.padding = 6.f * scale;
     box.width = roundf(ui_get_text_width(ui_fonts.numbers, box.text_size, box.name) + 2.f * box.padding);

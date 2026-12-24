@@ -167,7 +167,7 @@ void YAR::recreate_swapchain()
     VK_CHECK(vkDeviceWaitIdle(vk.device));
     destroy_resolution_dependent_resources();
     vk_destroy_swapchain();
-    vk_create_swapchain(vsync_enabled());
+    vk_create_swapchain(ui.vsync);
     create_resolution_dependent_resources();
 }
 
@@ -338,7 +338,6 @@ void YAR::run_frame()
     }
 
     ui.run_imgui();
-    handle_keys();
 
     if (last_frame_time == 0.0) { // initialize
         last_frame_time = glfwGetTime();
@@ -353,6 +352,9 @@ void YAR::run_frame()
 
     if (ui.param_changed(&ui.rendering_algorithm)) {
         activate_renderer();
+    }
+    if (ui.param_changed(&ui.vsync)) {
+        recreate_swapchain();
     }
     if (ui.requests.restart_accumulation) {
         path_tracing_renderer.accumulation_index = 0;
@@ -370,31 +372,18 @@ void YAR::run_frame()
     if (ui.requests.unload_project) {
         unload_project();
     }
+    if (ui.requests.write_camera_file) {
+        write_camera_file();
+    }
+    if (ui.requests.quit) {
+        glfwSetWindowShouldClose(window, GLFW_TRUE);
+    }
     draw_frame();
     frame_index++;
-}
 
-void YAR::handle_keys()
-{
-    if (ImGui::GetIO().WantCaptureKeyboard) {
-        return;
-    }
-    if (ImGui::IsKeyDown(ImGuiKey_F1)) {
-        Matrix3x4 camera_pose = flying_camera.get_camera_pose();
-        Scoped_File f = fs_open("camera.txt", "w");
-        if (!f) {
-            error("Failed to open camera.txt");
-        }
-
-        for (int i = 0; i < 3; i++) {
-            fprintf(f, "%f, %f, %f, %f,\n", camera_pose.a[i][0], camera_pose.a[i][1], camera_pose.a[i][2], camera_pose.a[i][3]);
-        }
-        fprintf(f, "\n");
-
-        Vector3 from, to, up;
-        get_pbrt_lookat_from_camera_pose(camera_pose, scene.z_is_up, from, to, up);
-        fprintf(f, "pbrt: LookAt %f %f %f  %f %f %f  %f %f %f\n",
-            from.x, from.y, from.z, to.x, to.y, to.z, up.x, up.y, up.z);
+    // Nothing can be drawn after this until the swapchain gets the new size
+    if (ui.requests.toggle_full_screen) {
+        toggle_full_screen();
     }
 }
 
@@ -528,4 +517,42 @@ void YAR::thread_run_reference_renderer()
         printf("Saved output image to %s\n\n", image_filename.data());
     }
     reference_renderer_running.store(false);
+}
+
+void YAR::toggle_full_screen()
+{
+    static int last_window_xpos, last_window_ypos;
+    static int last_window_width, last_window_height;
+
+    VK_CHECK(vkDeviceWaitIdle(vk.device));
+    if (glfwGetWindowMonitor(window) == nullptr) {
+        glfwGetWindowPos(window, &last_window_xpos, &last_window_ypos);
+        glfwGetWindowSize(window, &last_window_width, &last_window_height);
+
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    }
+    else {
+        glfwSetWindowMonitor(window, nullptr, last_window_xpos, last_window_ypos, last_window_width, last_window_height, 0);
+    }
+}
+
+void YAR::write_camera_file()
+{
+    Matrix3x4 camera_pose = flying_camera.get_camera_pose();
+    Scoped_File f = fs_open("camera.txt", "w");
+    if (!f) {
+        error("Failed to open camera.txt");
+    }
+
+    for (int i = 0; i < 3; i++) {
+        fprintf(f, "%f, %f, %f, %f,\n", camera_pose.a[i][0], camera_pose.a[i][1], camera_pose.a[i][2], camera_pose.a[i][3]);
+    }
+    fprintf(f, "\n");
+
+    Vector3 from, to, up;
+    get_pbrt_lookat_from_camera_pose(camera_pose, scene.z_is_up, from, to, up);
+    fprintf(f, "pbrt: LookAt %f %f %f  %f %f %f  %f %f %f\n",
+        from.x, from.y, from.z, to.x, to.y, to.z, up.x, up.y, up.z);
 }

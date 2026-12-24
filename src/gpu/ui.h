@@ -5,6 +5,8 @@
 
 struct GLFWwindow;
 struct Vk_Timer;
+struct Console_Line;
+struct Console_Query;
 enum ImGuiKey : int;
 using ImGuiKeyChord = int;
 
@@ -15,13 +17,16 @@ struct UI_Requests
     bool unload_project = false;
     bool restart_accumulation = false;
     bool render_reference = false;
+    bool toggle_full_screen = false;
+    bool write_camera_file = false;
+    bool quit = false;
 };
 
 // The dock is the line of items that shows the state of the renderer.
 // A click on a dock item opens its card, a panel with related parameters and actions
 enum class UI_Card
 {
-    none,
+    none, // parameters and actions that only the console shows
     project,
     technique,
     sampling,
@@ -67,8 +72,10 @@ struct UI_Param
     // Number
     //
     // A drag moves the number through its snap values.
-    // The variable can hold any other value
+    // The console can set any other value between the minimum and the maximum
     Span<const int> snap_values; // in rising order
+    int min_value;
+    int max_value;
     int default_value;
 
     // Choice
@@ -148,6 +155,14 @@ struct UI
 
     int drag_start_value = 0;
 
+    bool console_open = false;
+    char console_text[128] = {};
+    const char* console_new_text = nullptr; // replaces the text while it is edited
+    int console_selected_line = 0;
+
+    bool toggle_performance_requested = false;
+    bool toggle_ui_requested = false;
+
     // Refreshed a few times per second to keep the digits readable
     double stats_refresh_time = -1.0;
     float displayed_fps = 0.f;
@@ -162,9 +177,14 @@ struct UI
 private:
     void close_unpinned_card();
     void toggle_card(UI_Card card);
+    void toggle_console();
     void handle_shortcuts();
     void refresh_stats();
     void draw_fps();
+    Array<UI_Card_Item> get_card_items(UI_Card card);
     void draw_card(UI_Card card);
     void draw_dock();
+    Array<Console_Line> get_console_lines();
+    void run_console_line(const Console_Line& line, const Console_Query& query);
+    void draw_console();
 };
