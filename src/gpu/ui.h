@@ -107,18 +107,24 @@ struct UI_Action
     }
 };
 
+// Application variables that the user can change in the interface
+struct UI_Init_Params
+{
+    bool* vsync = nullptr;
+    int* active_renderer = nullptr;
+};
+
 struct UI
 {
-    void initialize(GLFWwindow* window);
+    void initialize(GLFWwindow* window, const UI_Init_Params& init_params);
     void shutdown();
     static void set_dpi_scale(float scale);
     bool param_changed(const void* value) const;
     void run_imgui();
 
     bool show_ui = true;
-    bool vsync = true;
-
-    int rendering_algorithm = 0;
+    int ref_spp = 4;
+    int ref_thread_count = 0;
 
     // Externally provided state displayed or used by the UI
     bool scene_loaded = false;
@@ -126,12 +132,6 @@ struct UI
     bool reference_renderer_running = false;
     const Vk_Timer* frame_time_scope = nullptr;
     uint32_t sample_count = 0;
-
-    struct Reference_Renderer_Params {
-        int thread_count = 0;
-        int spp = 4;
-    };
-    Reference_Renderer_Params ref_params;
 
     UI_Requests requests;
 

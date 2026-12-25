@@ -10,7 +10,7 @@ struct Scene_Context;
 
 struct Reference_Renderer_Config
 {
-    int thread_count = 0;
+    int thread_count = 0; // 0 uses all logical processors
     String checkpoint_directory;
     bool rebuild_kdtree_cache = false;
 

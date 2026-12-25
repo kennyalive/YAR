@@ -86,7 +86,7 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     Vk_Init_Params vk_init_params;
     vk_init_params.error_reporter = &error;
     vk_init_params.physical_device_index = gpu_index;
-    vk_init_params.vsync = ui.vsync;
+    vk_init_params.vsync = vsync;
     vk_init_params.instance_extensions = instance_extensions;
     vk_init_params.device_extensions = device_extensions;
     vk_init_params.device_create_info_pnext = (const VkBaseInStructure*)&features2;
@@ -133,7 +133,10 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     write_common_descriptors();
     create_resolution_dependent_resources();
 
-    ui.initialize(window);
+    UI_Init_Params ui_init_params;
+    ui_init_params.vsync = &vsync;
+    ui_init_params.active_renderer = &active_renderer;
+    ui.initialize(window, ui_init_params);
 
     timer_frame = time_keeper.allocate_timer("frame");
     timer_ui = time_keeper.allocate_timer("ui");
@@ -167,7 +170,7 @@ void YAR::recreate_swapchain()
     VK_CHECK(vkDeviceWaitIdle(vk.device));
     destroy_resolution_dependent_resources();
     vk_destroy_swapchain();
-    vk_create_swapchain(ui.vsync);
+    vk_create_swapchain(vsync);
     create_resolution_dependent_resources();
 }
 
@@ -251,10 +254,10 @@ static String_View get_project_name(String_View project_path)
 
 void YAR::activate_renderer()
 {
-    if (ui.rendering_algorithm == 0) {
+    if (active_renderer == 0) {
         path_tracing_renderer.activate();
     }
-    else if (ui.rendering_algorithm == 1) {
+    else if (active_renderer == 1) {
         direct_lighting_renderer.activate();
     }
 }
@@ -318,7 +321,7 @@ void YAR::run_frame()
         timer_frame->nested_timers = {timer_ui};
         ui.sample_count = 0;
     }
-    else if (ui.rendering_algorithm == 0) {
+    else if (active_renderer == 0) {
         timer_frame->nested_timers = {
             path_tracing_renderer.timer_draw,
             path_tracing_renderer.timer_tonemap,
@@ -327,7 +330,7 @@ void YAR::run_frame()
         };
         ui.sample_count = path_tracing_renderer.accumulation_index;
     }
-    else if (ui.rendering_algorithm == 1) {
+    else if (active_renderer == 1) {
         timer_frame->nested_timers = {
             direct_lighting_renderer.timer_draw,
             direct_lighting_renderer.timer_tonemap,
@@ -350,10 +353,10 @@ void YAR::run_frame()
         path_tracing_renderer.on_camera_changed();
     }
 
-    if (ui.param_changed(&ui.rendering_algorithm)) {
+    if (ui.param_changed(&active_renderer)) {
         activate_renderer();
     }
-    if (ui.param_changed(&ui.vsync)) {
+    if (ui.param_changed(&vsync)) {
         recreate_swapchain();
     }
     if (ui.requests.restart_accumulation) {
@@ -414,10 +417,10 @@ void YAR::draw_frame() {
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL);
 
     if (gpu_scene.loaded) {
-        if (ui.rendering_algorithm == 0) {
+        if (active_renderer == 0) {
             path_tracing_renderer.render(kernels);
         }
-        else if (ui.rendering_algorithm == 1) {
+        else if (active_renderer == 1) {
             direct_lighting_renderer.render(kernels);
         }
     }
@@ -466,59 +469,6 @@ void YAR::draw_imgui()
     vkCmdEndRendering(vk.command_buffer);
 }
 
-void YAR::start_reference_renderer()
-{
-    ASSERT(scene.type != Scene_Type::none);
-    ASSERT(!reference_renderer_thread.handle);
-
-    Reference_Renderer_Config config;
-    int thread_count = ui.ref_params.thread_count;
-    if (!thread_count) {
-        thread_count = logical_processor_count();
-    }
-    config.thread_count = thread_count;
-
-    Raytracer_Config raytracer_config = scene.raytracer_config;
-    int k = (int)ceil(sqrt(double(ui.ref_params.spp)));
-    raytracer_config.x_pixel_sample_count = k;
-    raytracer_config.y_pixel_sample_count = k;
-
-    Scene_Overrides overrides;
-    overrides.raytracer_config = raytracer_config;
-    overrides.camera_pose = flying_camera.get_camera_pose();
-
-    // Launch rendering thread
-    reference_renderer_config = rvalue(config);
-    reference_renderer_overrides = overrides;
-    reference_renderer_running.store(true);
-    reference_renderer_thread = thread_start([](void* data) {
-        static_cast<YAR*>(data)->thread_run_reference_renderer();
-    }, this);
-}
-
-void YAR::thread_run_reference_renderer()
-{
-    // Init scene context
-    Scene_Context scene_ctx;
-    init_scene_context(scene_ctx, scene, reference_renderer_config, reference_renderer_overrides);
-
-    // Render
-    double variance_estimate = 0.0;
-    float render_time = 0.f;
-    Image image = render_scene(scene_ctx, &variance_estimate, &render_time);
-
-    // Save results
-    EXR_Write_Params write_params;
-    const String image_filename = "image.exr";
-    if (!write_openexr_image(image_filename, image, write_params)) {
-        printf("Failed to save rendered image: %s\n", image_filename.data());
-    }
-    else {
-        printf("Saved output image to %s\n\n", image_filename.data());
-    }
-    reference_renderer_running.store(false);
-}
-
 void YAR::toggle_full_screen()
 {
     static int last_window_xpos, last_window_ypos;
@@ -555,4 +505,49 @@ void YAR::write_camera_file()
     get_pbrt_lookat_from_camera_pose(camera_pose, scene.z_is_up, from, to, up);
     fprintf(f, "pbrt: LookAt %f %f %f  %f %f %f  %f %f %f\n",
         from.x, from.y, from.z, to.x, to.y, to.z, up.x, up.y, up.z);
+}
+
+void YAR::start_reference_renderer()
+{
+    ASSERT(scene.type != Scene_Type::none);
+    ASSERT(!reference_renderer_thread.handle);
+
+    reference_renderer_config.thread_count = ui.ref_thread_count;
+
+    Raytracer_Config raytracer_config = scene.raytracer_config;
+    int k = (int)ceil(sqrt(double(ui.ref_spp)));
+    raytracer_config.x_pixel_sample_count = k;
+    raytracer_config.y_pixel_sample_count = k;
+
+    reference_renderer_overrides.raytracer_config = raytracer_config;
+    reference_renderer_overrides.camera_pose = flying_camera.get_camera_pose();
+
+    // Launch rendering thread
+    reference_renderer_running.store(true);
+    reference_renderer_thread = thread_start([](void* data) {
+        static_cast<YAR*>(data)->thread_run_reference_renderer();
+    }, this);
+}
+
+void YAR::thread_run_reference_renderer()
+{
+    // Init scene context
+    Scene_Context scene_ctx;
+    init_scene_context(scene_ctx, scene, reference_renderer_config, reference_renderer_overrides);
+
+    // Render
+    double variance_estimate = 0.0;
+    float render_time = 0.f;
+    Image image = render_scene(scene_ctx, &variance_estimate, &render_time);
+
+    // Save results
+    EXR_Write_Params write_params;
+    const String image_filename = "image.exr";
+    if (!write_openexr_image(image_filename, image, write_params)) {
+        printf("Failed to save rendered image: %s\n", image_filename.data());
+    }
+    else {
+        printf("Saved output image to %s\n\n", image_filename.data());
+    }
+    reference_renderer_running.store(false);
 }

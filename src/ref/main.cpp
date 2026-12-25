@@ -397,16 +397,12 @@ static void process_input_file(const String& input_file, const Command_Line_Opti
     if (options.override_rendering_algorithm) {
         scene.raytracer_config.rendering_algorithm = options.rendering_algorithm;
     }
-    int thread_count = options.thread_count;
-    if (!thread_count) {
-        thread_count = logical_processor_count();
-    }
 
     //
     // Render scene.
     //
     Reference_Renderer_Config config;
-    config.thread_count = thread_count;
+    config.thread_count = options.thread_count;
     config.checkpoint_directory = options.checkpoint_directory;
     config.rebuild_kdtree_cache = options.force_rebuild_kdtree_cache;
     config.rng_seed_offset = options.rng_seed_offset;

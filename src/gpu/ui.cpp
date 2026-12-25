@@ -72,7 +72,7 @@ static UI_Param number_param(const char* label, UI_Card card, int* value, int mi
     };
 }
 
-void UI::initialize(GLFWwindow* window)
+void UI::initialize(GLFWwindow* window, const UI_Init_Params& init_params)
 {
     ImGui::CreateContext();
     ImGui_ImplGlfw_InitForVulkan(window, true);
@@ -97,10 +97,10 @@ void UI::initialize(GLFWwindow* window)
     ImGui::GetStyle().FontSizeBase = 17.f; // for windows made of standard ImGui widgets
 
     params = {
-        choice_param("Renderer", UI_Card::technique, &rendering_algorithm, renderer_names, renderer_keys),
-        toggle_param("Vertical sync", UI_Card::performance, &vsync),
-        number_param("Samples per pixel", UI_Card::reference, &ref_params.spp, 1, 4096, reference_sample_counts),
-        number_param("Reference threads", UI_Card::none, &ref_params.thread_count, 0, int(logical_processor_count()), {})
+        choice_param("Renderer", UI_Card::technique, init_params.active_renderer, renderer_names, renderer_keys),
+        toggle_param("Vertical sync", UI_Card::performance, init_params.vsync),
+        number_param("Samples per pixel", UI_Card::reference, &ref_spp, 1, 4096, reference_sample_counts),
+        number_param("Reference threads", UI_Card::none, &ref_thread_count, 0, int(logical_processor_count()), {})
     };
     actions = {
         {"Open...", UI_Card::project, ImGuiMod_Ctrl | ImGuiKey_O, &requests.open_project},
@@ -798,6 +798,17 @@ void UI::draw_card(UI_Card card)
     ImGui::End();
 }
 
+// Returns the selected option of the first choice on the card
+static const char* get_selected_option(const Array<UI_Param>& params, UI_Card card)
+{
+    for (const UI_Param& param : params) {
+        if (param.card == card && param.type == UI_Param_Type::choice) {
+            return param.options[*(const int*)param.value];
+        }
+    }
+    return "";
+}
+
 void UI::draw_dock()
 {
     const float scale = ui_scale();
@@ -825,7 +836,7 @@ void UI::draw_dock()
     int item_count = 0;
     if (scene_loaded) {
         items[item_count++] = {.card = UI_Card::project, .text = project_name.data(), .font = ui_fonts.text_semibold, .color = UI_Color_Text, .dot = true};
-        items[item_count++] = {.card = UI_Card::technique, .text = renderer_names[rendering_algorithm], .font = ui_fonts.text_semibold, .color = UI_Color_Text};
+        items[item_count++] = {.card = UI_Card::technique, .text = get_selected_option(params, UI_Card::technique), .font = ui_fonts.text_semibold, .color = UI_Color_Text};
         items[item_count++] = {.card = UI_Card::sampling, .text = sample_count_text, .font = ui_fonts.numbers, .unit = "spp", .color = UI_Color_Text};
         items[item_count++] = {.card = UI_Card::reference, .text = "Reference", .font = ui_fonts.text_semibold,
             .color = reference_renderer_running ? UI_Color_Reference : UI_Color_Text, .separated = true};

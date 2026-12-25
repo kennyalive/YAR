@@ -32,9 +32,6 @@ public:
     void run_frame();
 
 private:
-    void start_reference_renderer();
-    void thread_run_reference_renderer();
-
     void create_resolution_dependent_resources();
     void destroy_resolution_dependent_resources();
 
@@ -48,13 +45,12 @@ private:
     void toggle_full_screen();
     void write_camera_file();
 
+    void start_reference_renderer();
+    void thread_run_reference_renderer();
+
 private:
     GLFWwindow* window = nullptr;
-
-    Atomic_Bool reference_renderer_running{false};
-    Thread reference_renderer_thread;
-    Reference_Renderer_Config reference_renderer_config;
-    Scene_Overrides reference_renderer_overrides;
+    bool vsync = true;
 
     Descriptor_Heap_Layout descriptor_heap_layout;
     Descriptor_Heap descriptor_heap;
@@ -73,6 +69,13 @@ private:
     double last_frame_time = 0.0;
     uint32_t frame_index = 0;
 
+    int active_renderer = 0;
     Path_Tracing_Renderer path_tracing_renderer;
     Direct_Lighting_Renderer direct_lighting_renderer;
+
+    // The running reference render
+    Atomic_Bool reference_renderer_running{false};
+    Reference_Renderer_Config reference_renderer_config;
+    Scene_Overrides reference_renderer_overrides;
+    Thread reference_renderer_thread;
 };

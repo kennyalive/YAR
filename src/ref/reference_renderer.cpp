@@ -555,7 +555,7 @@ void init_scene_context(Scene_Context& scene_ctx,
 {
     scene_ctx.input_filename = scene.path;
     scene_ctx.checkpoint_directory = config.checkpoint_directory;
-    scene_ctx.thread_count = config.thread_count;
+    scene_ctx.thread_count = config.thread_count ? config.thread_count : logical_processor_count();
     scene_ctx.render_region = scene.render_region;
 
     scene_ctx.raytracer_config = overrides.raytracer_config ? overrides.raytracer_config.value : scene.raytracer_config;
