@@ -815,8 +815,8 @@ void UI::draw_dock()
     const float text_size = roundf(19.3f * scale);
     const float unit_size = roundf(17.f * scale);
 
-    char sample_count_text[16];
-    snprintf(sample_count_text, sizeof(sample_count_text), "%u", sample_count);
+    char spp_text[16];
+    snprintf(spp_text, sizeof(spp_text), "%u", accumulated_spp);
 
     struct Item
     {
@@ -837,7 +837,7 @@ void UI::draw_dock()
     if (scene_loaded) {
         items[item_count++] = {.card = UI_Card::project, .text = project_name.data(), .font = ui_fonts.text_semibold, .color = UI_Color_Text, .dot = true};
         items[item_count++] = {.card = UI_Card::technique, .text = get_selected_option(params, UI_Card::technique), .font = ui_fonts.text_semibold, .color = UI_Color_Text};
-        items[item_count++] = {.card = UI_Card::sampling, .text = sample_count_text, .font = ui_fonts.numbers, .unit = "spp", .color = UI_Color_Text};
+        items[item_count++] = {.card = UI_Card::sampling, .text = spp_text, .font = ui_fonts.numbers, .unit = "spp", .color = UI_Color_Text};
         items[item_count++] = {.card = UI_Card::reference, .text = "Reference", .font = ui_fonts.text_semibold,
             .color = reference_renderer_running ? UI_Color_Reference : UI_Color_Text, .separated = true};
     }

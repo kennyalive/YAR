@@ -131,7 +131,7 @@ struct UI
     String project_name;
     bool reference_renderer_running = false;
     const Vk_Timer* frame_time_scope = nullptr;
-    uint32_t sample_count = 0;
+    uint32_t accumulated_spp = 0;
 
     UI_Requests requests;
 

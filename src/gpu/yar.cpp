@@ -319,7 +319,7 @@ void YAR::run_frame()
 
     if (!gpu_scene.loaded) {
         timer_frame->nested_timers = {timer_ui};
-        ui.sample_count = 0;
+        ui.accumulated_spp = 0;
     }
     else if (active_renderer == 0) {
         timer_frame->nested_timers = {
@@ -328,7 +328,7 @@ void YAR::run_frame()
             path_tracing_renderer.timer_compute_copy,
             timer_ui
         };
-        ui.sample_count = path_tracing_renderer.accumulation_index;
+        ui.accumulated_spp = path_tracing_renderer.accumulation_index;
     }
     else if (active_renderer == 1) {
         timer_frame->nested_timers = {
@@ -337,7 +337,7 @@ void YAR::run_frame()
             direct_lighting_renderer.timer_compute_copy,
             timer_ui
         };
-        ui.sample_count = 1;
+        ui.accumulated_spp = 1;
     }
 
     ui.run_imgui();
