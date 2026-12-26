@@ -10,9 +10,9 @@ constexpr VkFormat output_image_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 void Direct_Lighting_Renderer::initialize(const Array<VkDescriptorSetAndBindingMappingEXT>& descriptor_mappings, Vk_Time_Keeper& time_keeper)
 {
     direct_lighting.create(descriptor_mappings);
-    timer_draw = time_keeper.allocate_timer("direct_draw");
-    timer_tonemap = time_keeper.allocate_timer("direct_tone_map");
-    timer_compute_copy = time_keeper.allocate_timer("direct_compute_copy");
+    timer_draw = time_keeper.allocate_timer("Direct lighting");
+    timer_tonemap = time_keeper.allocate_timer("Tone mapping");
+    timer_compute_copy = time_keeper.allocate_timer("Copy to swapchain");
 }
 
 void Direct_Lighting_Renderer::destroy()

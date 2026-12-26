@@ -138,8 +138,8 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     ui_init_params.active_renderer = &active_renderer;
     ui.initialize(window, ui_init_params);
 
-    timer_frame = time_keeper.allocate_timer("frame");
-    timer_ui = time_keeper.allocate_timer("ui");
+    timer_frame = time_keeper.allocate_timer("Frame");
+    timer_ui = time_keeper.allocate_timer("UI");
     time_keeper.initialize_timers();
     ui.frame_time_scope = timer_frame;
 }

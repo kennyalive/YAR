@@ -162,6 +162,7 @@ struct UI
         const char* name;
         float duration_ms;
         int depth; // 0 for the frame timer
+        int color_index; // -1 for a timer without a segment in the strip
     };
     Array<Timer_Line> timer_lines;
 

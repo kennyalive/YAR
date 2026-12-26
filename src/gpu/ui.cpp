@@ -3,6 +3,7 @@
 
 #include "gpu/vk.h"
 #include "lib/common.h"
+#include "lib/minilib_extra.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_vulkan.h"
@@ -29,6 +30,8 @@ static const ImGuiWindowFlags dock_window_flags =
     overlay_window_flags |
     ImGuiWindowFlags_NoFocusOnAppearing |
     ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+static const float scrollbar_width = 14.f;
 
 // Place of the performance card under the FPS counter.
 // The distances are from the top right corner of the window at 100% scale
@@ -108,7 +111,7 @@ void UI::initialize(GLFWwindow* window, const UI_Init_Params& init_params)
         {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation, &scene_loaded},
         {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true},
         {"Performance", UI_Card::none, ImGuiKey_P, &toggle_performance_requested},
-        {"Hide interface", UI_Card::none, ImGuiKey_H, &toggle_ui_requested},
+        {"Hide UI", UI_Card::none, ImGuiKey_H, &toggle_ui_requested},
         {"Full screen", UI_Card::none, ImGuiKey_F11, &requests.toggle_full_screen},
         {"Write camera file", UI_Card::none, ImGuiKey_F1, &requests.write_camera_file, &scene_loaded},
         {"Quit", UI_Card::none, ImGuiMod_Ctrl | ImGuiKey_Q, &requests.quit}
@@ -298,11 +301,11 @@ void UI::handle_shortcuts()
     }
 }
 
-static void add_timer_lines(Array<UI::Timer_Line>& lines, const Vk_Timer* timer, int depth)
+static void add_timer_lines(Array<UI::Timer_Line>& lines, const Vk_Timer* timer, int depth, int color_index)
 {
-    lines.add({timer->name, timer->duration_ms, depth});
+    lines.add({timer->name, timer->duration_ms, depth, color_index});
     for (const Vk_Timer* nested_timer : timer->nested_timers) {
-        add_timer_lines(lines, nested_timer, depth + 1);
+        add_timer_lines(lines, nested_timer, depth + 1, -1);
     }
 }
 
@@ -314,8 +317,26 @@ void UI::refresh_stats()
     }
     stats_refresh_time = time;
     displayed_fps = ImGui::GetIO().Framerate;
+
+    // Only the largest timers get a segment in the strip
+    const size_t max_strip_timers = 7;
+    const Array<Vk_Timer*>& timers = frame_time_scope->nested_timers;
+    Array<Vk_Timer*> largest = timers;
+    if (largest.size() > max_strip_timers) {
+        sort(largest.span(), [](const Vk_Timer* a, const Vk_Timer* b) {
+            return a->duration_ms > b->duration_ms;
+        });
+        largest.resize(max_strip_timers);
+    }
+
     timer_lines.clear();
-    add_timer_lines(timer_lines, frame_time_scope, 0);
+    timer_lines.add({frame_time_scope->name, frame_time_scope->duration_ms, 0, -1});
+    for (size_t i = 0; i < timers.size(); i++) {
+        // The place in the list selects the color
+        const bool in_strip = contains(largest.span(), timers[i]);
+        const int color_index = in_strip ? int(i % array_size(UI_Chart_Colors)) : -1;
+        add_timer_lines(timer_lines, timers[i], 1, color_index);
+    }
 }
 
 void UI::draw_fps()
@@ -404,6 +425,27 @@ static void begin_panel_window(const char* name, ImVec2 pos, ImVec2 size)
     draw_list->PopClipRect();
     draw_list->AddRectFilled(pos, panel_max, UI_Color_Card, rounding);
     draw_list->AddRect(pos, panel_max, UI_Color_Hairline, rounding);
+}
+
+// Begins a list inside a panel. Adds a scroll bar if needed
+static void begin_scroll_list(const char* name, ImVec2 list_min, ImVec2 list_size, float content_height)
+{
+    const float scale = ui_scale();
+    const bool scrollable = content_height > list_size.y;
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, roundf(scrollbar_width * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarPadding, roundf(3.f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 4.f * scale);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, IM_COL32_BLACK_TRANS);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, IM_COL32(255, 255, 255, 50));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, IM_COL32(255, 255, 255, 90));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, IM_COL32(255, 255, 255, 120));
+
+    ImGui::SetCursorScreenPos(list_min);
+    ImGui::SetNextWindowContentSize({0.f, content_height});
+    ImGui::BeginChild(name, list_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav |
+        (scrollable ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar));
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar(3);
 }
 
 static const char* get_card_title(UI_Card card)
@@ -580,18 +622,24 @@ void UI::draw_card(UI_Card card)
 
     // The performance card lists the GPU timers under its rows.
     // The first timer line is the frame timer, it is shown in the title of the list
+    const int max_visible_timer_lines = 12;
     const float timers_title_height = roundf(16.f * scale);
+    const float strip_height = roundf(10.f * scale);
     const float timer_line_pitch = roundf(21.3f * scale);
     int timer_line_count = 0;
     float timers_rule_top = 0.f;
     float timers_title_top = 0.f;
+    float strip_top = 0.f;
     float timer_lines_top = 0.f;
+    float timer_list_height = 0.f;
     if (card == UI_Card::performance) {
         timer_line_count = int(timer_lines.size()) - 1;
         timers_rule_top = roundf(card_height + 5.8f * scale);
         timers_title_top = timers_rule_top + 1.f + roundf(8.f * scale);
-        timer_lines_top = timers_title_top + timers_title_height + roundf(8.f * scale);
-        card_height = timer_lines_top + float(timer_line_count) * timer_line_pitch + 2.f * scale;
+        strip_top = timers_title_top + timers_title_height + roundf(8.f * scale);
+        timer_lines_top = strip_top + strip_height + roundf(9.f * scale);
+        timer_list_height = float(min(timer_line_count, max_visible_timer_lines)) * timer_line_pitch;
+        card_height = timer_lines_top + timer_list_height + 2.f * scale;
         card_width = max(card_width, 304.5f * scale);
     }
     card_width = roundf(card_width);
@@ -769,22 +817,78 @@ void UI::draw_card(UI_Card card)
         ui_draw_text(draw_list, ui_fonts.numbers, total_size, {right - ui_get_text_width(ui_fonts.numbers, total_size, duration_text), baseline},
             UI_Color_Text_Dim, duration_text);
 
+        // Strip
+        {
+            const ImVec2 strip_min = {left, card_min.y + strip_top};
+            const ImVec2 strip_max = {right, strip_min.y + strip_height};
+            const float segment_gap = roundf(1.5f * scale);
+
+            auto draw_segment = [&](float segment_left, float segment_right, ImU32 color) {
+                draw_list->PushClipRect({segment_left, strip_min.y}, {segment_right, strip_max.y}, true);
+                draw_list->AddRectFilled(strip_min, strip_max, color, strip_height / 2.f);
+                draw_list->PopClipRect();
+            };
+
+            // The sum of smoothed durations can be larger than the frame
+            float strip_duration = 0.f;
+            for (const Timer_Line& line : timer_lines) {
+                if (line.color_index != -1) {
+                    strip_duration += line.duration_ms;
+                }
+            }
+            const float total_duration = max(timer_lines[0].duration_ms, strip_duration);
+
+            // The durations are zero until the first measurement
+            const float pixels_per_ms = total_duration > 0.f ? (strip_max.x - strip_min.x) / total_duration : 0.f;
+
+            float segment_left = strip_min.x;
+            float duration = 0.f;
+            for (const Timer_Line& line : timer_lines) {
+                if (line.color_index != -1) {
+                    duration += line.duration_ms;
+                    const float next_left = roundf(strip_min.x + duration * pixels_per_ms);
+                    draw_segment(segment_left, max(segment_left + 1.f, next_left - segment_gap), UI_Chart_Colors[line.color_index]);
+                    segment_left = next_left;
+                }
+            }
+            // The other timers and the time that no timer covers
+            draw_segment(segment_left, strip_max.x, UI_Color_Text_Faint);
+        }
+
+        const float list_top = card_min.y + timer_lines_top;
+        const float content_height = float(timer_line_count) * timer_line_pitch;
+        const bool scrollable = content_height > timer_list_height;
+        float scroll = 0.f;
+        if (scrollable) {
+            begin_scroll_list("timers", {card_min.x, list_top}, {card_width, timer_list_height}, content_height);
+            draw_list = ImGui::GetWindowDrawList();
+            scroll = ImGui::GetScrollY();
+        }
         for (int i = 0; i < timer_line_count; i++) {
             const Timer_Line& line = timer_lines[i + 1];
-            const float line_top = card_min.y + timer_lines_top + float(i) * timer_line_pitch;
+            const float line_top = list_top + float(i) * timer_line_pitch - scroll;
             const float line_baseline = ui_get_centered_baseline(line_top, line_top + line_height, line_size);
 
+            const float dot_left = card_min.x + card_padding + row_padding;
+            if (line.depth == 1) {
+                const ImU32 color = line.color_index == -1 ? UI_Color_Text_Faint : UI_Chart_Colors[line.color_index];
+                draw_list->AddCircleFilled({dot_left + marker_size / 2.f, line_top + line_height / 2.f}, marker_size / 2.f, color);
+            }
+
             // Timers nested deeper than the first level are indented under their parent
-            const float name_x = left + float(line.depth - 1) * indent;
+            const float name_x = dot_left + marker_size + gap + float(line.depth - 1) * indent;
             ui_draw_text(draw_list, ui_fonts.text, line_size, {name_x, line_baseline}, UI_Color_Text_Dim, line.name);
 
             snprintf(duration_text, sizeof(duration_text), "%.2f ms", line.duration_ms);
             const float duration_x = right - ui_get_text_width(ui_fonts.numbers, line_size, duration_text);
             ui_draw_text(draw_list, ui_fonts.numbers, line_size, {duration_x, line_baseline}, UI_Color_Text, duration_text);
         }
+        if (scrollable) {
+            ImGui::EndChild();
+        }
     }
 
-    // A pinned card is moved by any part of it that is not a row or a button.
+    // A pinned card is moved by any free place on it.
     // This button is the last item, so the rows and buttons take the mouse first
     ImGui::SetCursorScreenPos(card_min);
     ImGui::InvisibleButton("card", {card_width, card_height});
@@ -1286,21 +1390,7 @@ void UI::draw_console()
     // List
     const float content_height = float(line_count) * line_height;
     const bool scrollable = content_height > list_height;
-    const float scrollbar_size = roundf(14.f * scale);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, scrollbar_size);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarPadding, roundf(3.f * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 4.f * scale);
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, IM_COL32(255, 255, 255, 50));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, IM_COL32(255, 255, 255, 90));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, IM_COL32(255, 255, 255, 120));
-
-    ImGui::SetCursorScreenPos({console_min.x, list_top});
-    ImGui::SetNextWindowContentSize({0.f, content_height});
-    ImGui::BeginChild("lines", {width, list_height}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav |
-        (scrollable ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar));
-    ImGui::PopStyleColor(4);
-    ImGui::PopStyleVar(3);
+    begin_scroll_list("lines", {console_min.x, list_top}, {width, list_height}, content_height);
 
     draw_list = ImGui::GetWindowDrawList();
     if (line_count == 0) {
@@ -1310,7 +1400,7 @@ void UI::draw_console()
     }
 
     const float scroll = ImGui::GetScrollY();
-    const float line_right = console_max.x - (scrollable ? scrollbar_size : list_padding);
+    const float line_right = console_max.x - (scrollable ? roundf(scrollbar_width * scale) : list_padding);
     const ImVec2 mouse_delta = ImGui::GetIO().MouseDelta;
     const bool mouse_moved = mouse_delta.x != 0.f || mouse_delta.y != 0.f;
 

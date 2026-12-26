@@ -11,6 +11,35 @@ constexpr ImU32 UI_Color_Accent = IM_COL32(111, 224, 195, 255);
 constexpr ImU32 UI_Color_Reference = IM_COL32(255, 185, 94, 255);
 constexpr ImU32 UI_Color_Warning = IM_COL32(255, 185, 94, 255);
 
+// Colors for the parts of a chart.
+// Neighbors are easy to tell apart, also for color blind people.
+// The first seven colors are followed by their lighter and darker versions
+constexpr ImU32 UI_Chart_Colors[] = {
+    IM_COL32(50, 181, 125, 255),
+    IM_COL32(31, 120, 171, 255),
+    IM_COL32(156, 133, 252, 255),
+    IM_COL32(107, 125, 34, 255),
+    IM_COL32(236, 103, 151, 255),
+    IM_COL32(155, 73, 173, 255),
+    IM_COL32(192, 60, 45, 255),
+
+    IM_COL32(122, 207, 171, 255),
+    IM_COL32(109, 167, 200, 255),
+    IM_COL32(191, 176, 253, 255),
+    IM_COL32(159, 171, 111, 255),
+    IM_COL32(243, 156, 187, 255),
+    IM_COL32(190, 137, 202, 255),
+    IM_COL32(214, 128, 119, 255),
+
+    IM_COL32(35, 127, 88, 255),
+    IM_COL32(22, 84, 120, 255),
+    IM_COL32(109, 93, 176, 255),
+    IM_COL32(75, 88, 24, 255),
+    IM_COL32(165, 72, 106, 255),
+    IM_COL32(109, 51, 121, 255),
+    IM_COL32(134, 42, 31, 255)
+};
+
 struct UI_Fonts
 {
     ImFont* text = nullptr;

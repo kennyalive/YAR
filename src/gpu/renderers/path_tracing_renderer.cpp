@@ -10,9 +10,9 @@ constexpr VkFormat output_image_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 void Path_Tracing_Renderer::initialize(const Array<VkDescriptorSetAndBindingMappingEXT>& descriptor_mappings, Vk_Time_Keeper& time_keeper)
 {
     path_tracing.create(descriptor_mappings);
-    timer_draw = time_keeper.allocate_timer("path_draw");
-    timer_tonemap = time_keeper.allocate_timer("path_tone_map");
-    timer_compute_copy = time_keeper.allocate_timer("path_compute_copy");
+    timer_draw = time_keeper.allocate_timer("Path tracing");
+    timer_tonemap = time_keeper.allocate_timer("Tone mapping");
+    timer_compute_copy = time_keeper.allocate_timer("Copy to swapchain");
 }
 
 void Path_Tracing_Renderer::destroy()
