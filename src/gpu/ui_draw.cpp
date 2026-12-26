@@ -8,6 +8,8 @@
 
 UI_Fonts ui_fonts;
 
+static const float animation_seconds = 0.1f;
+
 // ImGui takes the line height from the hhea table of the font
 static float get_line_height_in_ems(const uint8_t* font_data)
 {
@@ -364,4 +366,34 @@ void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKe
 
     const float baseline = ui_get_centered_baseline(box_min.y, box_max.y, box.text_size);
     ui_draw_text(draw_list, ui_fonts.numbers, box.text_size, {box_min.x + box.padding, baseline}, UI_Color_Text_Dim, box.name);
+}
+
+void ui_draw_highlight(ImDrawList* draw_list, ImVec2 item_min, ImVec2 item_max, float rounding, bool highlighted)
+{
+    float* strength = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetItemID(), highlighted ? 1.f : 0.f);
+    const float step = ImGui::GetIO().DeltaTime / animation_seconds;
+    *strength = clamp(*strength + (highlighted ? step : -step), 0.f, 1.f);
+    draw_list->AddRectFilled(item_min, item_max, ImGui::GetColorU32(IM_COL32_WHITE, 0.11f * *strength), rounding);
+}
+
+void ui_animate_opening(double open_time)
+{
+    const float progress = float(ImGui::GetTime() - open_time) / animation_seconds;
+    if (progress >= 1.f) {
+        return;
+    }
+    const float remaining = (1.f - progress) * (1.f - progress); // slows down at the end
+    const float opacity = 1.f - remaining;
+    const float offset = 5.8f * ui_scale() * remaining;
+
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    for (ImDrawVert& vertex : draw_list->VtxBuffer) {
+        vertex.pos.y += offset;
+        const ImU32 alpha = ImU32(float(vertex.col >> IM_COL32_A_SHIFT) * opacity);
+        vertex.col = (vertex.col & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
+    }
+    for (ImDrawCmd& command : draw_list->CmdBuffer) {
+        command.ClipRect.y += offset;
+        command.ClipRect.w += offset;
+    }
 }

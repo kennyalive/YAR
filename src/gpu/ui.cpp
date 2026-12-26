@@ -261,6 +261,7 @@ void UI::toggle_card(UI_Card card)
             close_unpinned_card();
         }
         state.open = true;
+        state.open_time = ImGui::GetTime();
     }
     save_settings();
 }
@@ -269,6 +270,7 @@ void UI::toggle_console()
 {
     console_open = !console_open;
     if (console_open) {
+        console_open_time = ImGui::GetTime();
         close_unpinned_card();
         console_text[0] = 0;
         console_new_text[0] = 0;
@@ -444,9 +446,8 @@ void UI::draw_fps()
         if (ImGui::InvisibleButton("button", button_size)) {
             toggle_card(UI_Card::performance);
         }
-        if (ImGui::IsItemHovered() || cards[int(UI_Card::performance)].open) {
-            draw_list->AddRectFilled(button_min, button_max, IM_COL32(255, 255, 255, 26), 10.f * scale);
-        }
+        const bool card_open = cards[int(UI_Card::performance)].open;
+        ui_draw_highlight(draw_list, button_min, button_max, 10.f * scale, ImGui::IsItemHovered() || card_open);
         ImGui::End();
     }
 
@@ -1018,6 +1019,7 @@ void UI::draw_card(UI_Card card)
             ui_draw_text(draw_list, ui_fonts.numbers, line_size, {duration_x, line_baseline}, UI_Color_Text, duration_text);
         }
         if (scrollable) {
+            ui_animate_opening(state.open_time);
             ImGui::EndChild();
         }
     }
@@ -1033,6 +1035,7 @@ void UI::draw_card(UI_Card card)
     if (dragged_card == card) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
+    ui_animate_opening(state.open_time);
     ImGui::End();
 }
 
@@ -1159,9 +1162,7 @@ void UI::draw_dock()
         }
         ImGui::PopID();
         const bool card_open = item.card != UI_Card::none && cards[int(item.card)].open;
-        if (ImGui::IsItemHovered() || card_open) {
-            draw_list->AddRectFilled(item_min, item_max, IM_COL32(255, 255, 255, 28), height / 2.f);
-        }
+        ui_draw_highlight(draw_list, item_min, item_max, height / 2.f, ImGui::IsItemHovered() || card_open);
 
         float text_x = item_min.x + padding;
         if (item.dot) {
@@ -1183,9 +1184,7 @@ void UI::draw_dock()
     if (ImGui::IsItemClicked()) {
         toggle_console();
     }
-    if (ImGui::IsItemHovered() || console_open) {
-        draw_list->AddRectFilled(magnifier_min, magnifier_max, IM_COL32(255, 255, 255, 28), height / 2.f);
-    }
+    ui_draw_highlight(draw_list, magnifier_min, magnifier_max, height / 2.f, ImGui::IsItemHovered() || console_open);
     ui_draw_magnifier(draw_list, {(magnifier_min.x + magnifier_max.x) / 2.f, (magnifier_min.y + magnifier_max.y) / 2.f}, 15.2f * scale, UI_Color_Text);
     ImGui::End();
 }
@@ -1570,7 +1569,9 @@ void UI::draw_console()
         const float selected_top = float(console_selected_line) * line_height;
         ImGui::SetScrollY(clamp(scroll, selected_top + line_height - list_height, selected_top));
     }
+    ui_animate_opening(console_open_time);
     ImGui::EndChild();
+    ui_animate_opening(console_open_time);
     ImGui::End();
 
     // Also covers the frames when the text field has no focus

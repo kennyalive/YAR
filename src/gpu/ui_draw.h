@@ -81,3 +81,10 @@ void ui_draw_magnifier(ImDrawList* draw_list, ImVec2 center, float size, ImU32 c
 
 float ui_get_key_box_width(ImGuiKeyChord key);
 void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKeyChord key);
+
+// Draws the highlight of the last item, which fades in and out
+void ui_draw_highlight(ImDrawList* draw_list, ImVec2 item_min, ImVec2 item_max, float rounding, bool highlighted);
+
+// Fades in and raises what the current window has drawn.
+// Called right before the end of the window, a child window needs its own call
+void ui_animate_opening(double open_time);

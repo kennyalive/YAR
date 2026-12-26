@@ -40,6 +40,7 @@ enum class UI_Card
 struct UI_Card_State
 {
     bool open = false;
+    double open_time = -1.0; // when the user opened the card, -1 if it was open from the start
 
     // A pinned card stays open at a click on the image and at Esc.
     // It keeps its distances to the nearest edges of the window
@@ -157,6 +158,7 @@ struct UI
     int drag_start_value = 0;
 
     bool console_open = false;
+    double console_open_time = 0.0;
     char console_text[128] = {};
     char console_new_text[128] = {}; // replaces the text while it is edited
     int console_selected_line = 0;
