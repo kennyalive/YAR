@@ -256,7 +256,7 @@ void UI::toggle_card(UI_Card card)
         state.open = false;
     }
     else {
-        // Only one card that is not pinned is open at a time
+        // Only one unpinned card can be open at a time
         if (!state.pinned) {
             close_unpinned_card();
         }
@@ -386,7 +386,7 @@ void UI::refresh_stats()
     timer_lines.clear();
     timer_lines.add({frame_time_scope->name, frame_time_scope->duration_ms, 0, -1});
     for (size_t i = 0; i < timers.size(); i++) {
-        // The place in the list selects the color
+        // Color by list index so colors stay stable as durations change
         const bool in_strip = contains(largest.span(), timers[i]);
         const int color_index = in_strip ? int(i % array_size(UI_Chart_Colors)) : -1;
         add_timer_lines(timer_lines, timers[i], 1, color_index);
@@ -430,7 +430,6 @@ void UI::draw_fps()
 
     ImDrawList* draw_list = ImGui::GetBackgroundDrawList();
 
-    // The counter is a button that opens the performance card
     if (show_ui) {
         const ImVec2 button_min = {roundf(text_right - text_width - 8.7f * scale), roundf(10.f * scale)};
         const ImVec2 button_max = {roundf(display_width - 14.5f * scale), roundf(48.f * scale)};
@@ -565,7 +564,7 @@ static int get_dragged_value(Span<const int> snap_values, int start_value, int s
     if (steps == 0) {
         return start_value;
     }
-    // The snap values next to the start value, the same one when it is a snap value
+    // Adjacent snap indices around start_value (equal if start_value is a snap value)
     const int above = int(find_first_greater_or_equal(snap_values, start_value));
     const int below = int(find_first_greater_or_equal(snap_values, start_value + 1)) - 1;
     const int index = (steps > 0 ? below : above) + steps;
@@ -755,7 +754,6 @@ void UI::draw_card(UI_Card card)
     else {
         card_min = {state.anchor.x - card_width / 2.f, state.anchor.y + margin};
     }
-    // The card is kept inside the window
     card_min.x = clamp(card_min.x, margin, max(margin, display_size.x - card_width - margin));
     card_min.y = clamp(card_min.y, margin, max(margin, display_size.y - card_height - margin));
     card_min = {roundf(card_min.x), roundf(card_min.y)};
@@ -780,7 +778,7 @@ void UI::draw_card(UI_Card card)
     ImGui::SetCursorScreenPos(pin_min);
     if (ImGui::InvisibleButton("pin", {pin_button_size, pin_button_size})) {
         if (state.pinned) {
-            // Only one card that is not pinned is open at a time
+            // Only one unpinned card can be open at a time
             close_unpinned_card();
             state.pinned = false;
         }
@@ -1024,8 +1022,8 @@ void UI::draw_card(UI_Card card)
         }
     }
 
-    // A pinned card is moved by any free place on it.
-    // This button is the last item, so the rows and buttons take the mouse first
+    // Drag a pinned card from any empty area.
+    // Submitted last so rows and buttons claim mouse input first
     ImGui::SetCursorScreenPos(card_min);
     ImGui::InvisibleButton("card", {card_width, card_height});
     if (ImGui::IsItemActivated() && state.pinned) {
@@ -1178,7 +1176,8 @@ void UI::draw_dock()
         }
     }
 
-    // On press, a release would reopen the console that the press closed
+    // Toggle on press: clicking outside closes the console on press,
+    // so triggering on release would immediately reopen it
     ImGui::SetCursorScreenPos(magnifier_min);
     ImGui::InvisibleButton("magnifier", {magnifier_width, height});
     if (ImGui::IsItemClicked()) {
@@ -1398,7 +1397,7 @@ static int update_console_text(ImGuiInputTextCallbackData* data)
         data->InsertChars(0, new_text);
         new_text[0] = 0;
     }
-    // ImGui selects the entire text on focus
+    // ImGui selects all text on focus, place cursor at the end instead
     if (data->EventActivated) {
         data->SetSelection(data->BufTextLen, data->BufTextLen);
     }
@@ -1574,7 +1573,7 @@ void UI::draw_console()
     ui_animate_opening(console_open_time);
     ImGui::End();
 
-    // Also covers the frames when the text field has no focus
+    // Keep keyboard captured while open, even when the text field loses focus
     ImGui::SetNextFrameWantCaptureKeyboard(console_open);
 }
 
@@ -1606,7 +1605,7 @@ void UI::run_imgui()
         save_settings();
     }
 
-    // A click on the image closes the card that is not pinned
+    // Clicking on the image closes the unpinned card
     if (ImGui::IsMouseClicked(0) && !ImGui::GetIO().WantCaptureMouse) {
         close_unpinned_card();
     }

@@ -67,8 +67,7 @@ void ui_draw_text_with_shadow(ImDrawList* draw_list, ImFont* font, float size, I
 
 void ui_draw_panel_shadow(ImDrawList* draw_list, ImVec2 panel_min, ImVec2 panel_max, float rounding);
 
-// Draws the glow of a dot, which is the dot blurred with the given deviation.
-// The alpha of the color sets the strength of the glow
+// Draws a gaussian-blurred dot glow (color alpha sets intensity)
 void ui_draw_glow(ImDrawList* draw_list, ImVec2 center, float radius, float deviation, ImU32 color);
 
 // Draws the marker of a row: a glowing dot when on, a ring when off
@@ -85,6 +84,6 @@ void ui_draw_key_box(ImDrawList* draw_list, float right, float center_y, ImGuiKe
 // Draws the highlight of the last item, which fades in and out
 void ui_draw_highlight(ImDrawList* draw_list, ImVec2 item_min, ImVec2 item_max, float rounding, bool highlighted);
 
-// Fades in and raises what the current window has drawn.
-// Called right before the end of the window, a child window needs its own call
+// Fades in and slides up the current window's draw list.
+// Call right before End (and before EndChild for child windows)
 void ui_animate_opening(double open_time);

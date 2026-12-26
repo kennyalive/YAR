@@ -42,14 +42,14 @@ struct UI_Card_State
     bool open = false;
     double open_time = -1.0; // when the user opened the card, -1 if it was open from the start
 
-    // A pinned card stays open at a click on the image and at Esc.
-    // It keeps its distances to the nearest edges of the window
+    // Pinned cards stay open when clicking the image or pressing Esc.
+    // They keep their distances to the nearest edges of the window
     bool pinned = false;
     bool from_right = false;
     bool from_bottom = false;
     Vector2 edge_distance; // in pixels at 100% scale
 
-    // A card that is not pinned opens centered under this point of its dock item
+    // Unpinned cards open centered under this point of their dock item
     Vector2 anchor;
 };
 
@@ -75,7 +75,7 @@ struct UI_Param
     //
     // A drag moves the number through its snap values.
     // The console can set any other value between the minimum and the maximum
-    Span<const int> snap_values; // in rising order
+    Span<const int> snap_values; // in ascending order
     int min_value;
     int max_value;
     int default_value;
@@ -95,7 +95,7 @@ struct UI_Action
     UI_Card card;
     ImGuiKeyChord key; // ImGuiKey_None for an action without a key
 
-    // Points to the field of UI_Requests that is set when the user triggers the action
+    // Points to the flag that is set when the user triggers the action
     bool* requested;
 
     // Points to the flag that tells whether the action is enabled now.
@@ -166,8 +166,8 @@ struct UI
     bool toggle_performance_requested = false;
     bool toggle_ui_requested = false;
 
-    // Points of the frame time graph, the oldest is the first.
-    // Short frames share a point to keep the cost of the graph stable
+    // Frame time graph points, oldest first.
+    // Short frames share a point to keep graph cost bounded
     struct Frame_Time_Point
     {
         double time; // end of the last frame
