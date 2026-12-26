@@ -4,9 +4,11 @@
 #include "lib/vector.h"
 
 struct GLFWwindow;
+struct Vk_Image;
 struct Vk_Timer;
 struct Console_Line;
 struct Console_Query;
+struct ImVec2;
 enum ImGuiKey : int;
 using ImGuiKeyChord = int;
 
@@ -107,11 +109,14 @@ struct UI_Action
     }
 };
 
-// Application variables that the user can change in the interface
 struct UI_Init_Params
 {
+    // Application variables that the user can change in the interface
     bool* vsync = nullptr;
     int* active_renderer = nullptr;
+
+    // Blurred copy of the rendered image
+    const Vk_Image* background = nullptr;
 };
 
 struct UI
@@ -134,6 +139,11 @@ struct UI
     uint32_t accumulated_spp = 0;
 
     UI_Requests requests;
+
+    // Panels show the blurred image behind them.
+    // The blur is in pixels, 0 when no panel is visible
+    uint64_t background_texture = 0;
+    float background_blur = 0.f;
 
     Array<UI_Param> params;
     Array<UI_Action> actions;
@@ -196,6 +206,7 @@ private:
     void record_frame_time();
     void refresh_stats();
     void draw_fps();
+    void begin_panel_window(const char* name, ImVec2 pos, ImVec2 size);
     void draw_card(UI_Card card);
     void draw_dock();
     Array<Console_Line> get_console_lines();

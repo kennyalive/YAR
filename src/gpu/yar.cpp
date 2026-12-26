@@ -136,6 +136,7 @@ void YAR::initialize(GLFWwindow* window, int gpu_index) {
     UI_Init_Params ui_init_params;
     ui_init_params.vsync = &vsync;
     ui_init_params.active_renderer = &active_renderer;
+    ui_init_params.background = &kernels.blur_background.image;
     ui.initialize(window, ui_init_params);
 
     timer_frame = time_keeper.allocate_timer("Frame");
@@ -214,6 +215,14 @@ void YAR::write_common_descriptors()
 {
     uint32_t none_image_offset = descriptor_heap_layout.get_image_descriptor_offset(Image_Descriptor_Index::none);
     descriptor_heap.write_image_descriptor(none_texture.handle, none_texture.format, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, none_image_offset);
+
+    const Vk_Image& background = kernels.blur_background.image;
+    const uint32_t background_offset = descriptor_heap_layout.get_image_descriptor_offset(Image_Descriptor_Index::background);
+    descriptor_heap.write_image_descriptor(background.handle, background.format, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, background_offset);
+
+    const Vk_Image& background_temp = kernels.blur_background.temp_image;
+    const uint32_t background_temp_offset = descriptor_heap_layout.get_image_descriptor_offset(Image_Descriptor_Index::background_temp);
+    descriptor_heap.write_image_descriptor(background_temp.handle, background_temp.format, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, background_temp_offset);
 
     VkSamplerCreateInfo sampler_create_info{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     descriptor_heap.write_sampler_descriptor(sampler_create_info, descriptor_heap_layout.image_sampler);
@@ -425,10 +434,6 @@ void YAR::draw_frame() {
         }
     }
 
-    vk_cmd_image_barrier(vk.command_buffer, vk.swapchain_info.images[vk.swapchain_image_index],
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-
     draw_imgui();
 
     vk_cmd_image_barrier(vk.command_buffer, vk.swapchain_info.images[vk.swapchain_image_index],
@@ -444,6 +449,14 @@ void YAR::draw_imgui()
     VK_TIME_SCOPE(timer_ui);
 
     ImGui::Render();
+
+    if (gpu_scene.loaded && ui.background_blur > 0.f) {
+        kernels.blur_background.dispatch(ui.background_blur);
+    }
+
+    vk_cmd_image_barrier(vk.command_buffer, vk.swapchain_info.images[vk.swapchain_image_index],
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     VkRenderingAttachmentInfo color_attachment{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
     color_attachment.imageView = vk.swapchain_info.image_views[vk.swapchain_image_index];

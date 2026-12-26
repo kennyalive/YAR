@@ -103,6 +103,7 @@
     <ClCompile Include="..\src\gpu\file_dialog.cpp" />
     <ClCompile Include="..\src\gpu\gpu_scene.cpp" />
     <ClCompile Include="..\src\gpu\kernels.cpp" />
+    <ClCompile Include="..\src\gpu\kernels\blur_background.cpp" />
     <ClCompile Include="..\src\gpu\kernels\copy_to_swapchain.cpp" />
     <ClCompile Include="..\src\gpu\kernels\apply_tone_mapping.cpp" />
     <ClCompile Include="..\src\gpu\kernels\path_tracing.cpp" />
@@ -124,6 +125,7 @@
     <ClInclude Include="..\src\gpu\file_dialog.h" />
     <ClInclude Include="..\src\gpu\gpu_scene.h" />
     <ClInclude Include="..\src\gpu\kernels.h" />
+    <ClInclude Include="..\src\gpu\kernels\blur_background.h" />
     <ClInclude Include="..\src\gpu\kernels\copy_to_swapchain.h" />
     <ClInclude Include="..\src\gpu\kernels\patch_materials.h" />
     <ClInclude Include="..\src\gpu\kernels\apply_tone_mapping.h" />
@@ -136,6 +138,7 @@
     <ClInclude Include="..\src\gpu\ui_draw.h" />
     <ClInclude Include="..\src\gpu\vk.h" />
     <SlangShader Include="..\src\shaders\apply_tone_mapping.slang" />
+    <SlangShader Include="..\src\shaders\blur_background.slang" />
     <SlangShader Include="..\src\shaders\resources.slang" />
     <SlangShader Include="..\src\shaders\common.slang" />
     <SlangShader Include="..\src\shaders\copy_to_swapchain.slang" />

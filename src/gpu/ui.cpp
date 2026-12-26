@@ -97,6 +97,7 @@ void UI::initialize(GLFWwindow* window, const UI_Init_Params& init_params)
     init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &vk.surface_format.format;
 
     ImGui_ImplVulkan_Init(&init_info);
+    background_texture = (ImTextureID)ImGui_ImplVulkan_AddTexture(init_params.background->view, VK_IMAGE_LAYOUT_GENERAL);
 
     ui_load_fonts();
     ImGui::GetStyle().FontSizeBase = 17.f; // for windows made of standard ImGui widgets
@@ -458,7 +459,7 @@ void UI::draw_fps()
     }
 }
 
-static void begin_panel_window(const char* name, ImVec2 pos, ImVec2 size)
+void UI::begin_panel_window(const char* name, ImVec2 pos, ImVec2 size)
 {
     const float rounding = 14.5f * ui_scale();
     const ImVec2 panel_max = {pos.x + size.x, pos.y + size.y};
@@ -474,6 +475,18 @@ static void begin_panel_window(const char* name, ImVec2 pos, ImVec2 size)
     draw_list->PushClipRectFullScreen();
     ui_draw_panel_shadow(draw_list, pos, panel_max, rounding);
     draw_list->PopClipRect();
+
+    // Hides the panels behind this one
+    if (scene_loaded) {
+        const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+        const ImVec2 uv_min = {pos.x / display_size.x, pos.y / display_size.y};
+        const ImVec2 uv_max = {panel_max.x / display_size.x, panel_max.y / display_size.y};
+        draw_list->AddImageRounded(background_texture, pos, panel_max, uv_min, uv_max, IM_COL32_WHITE, rounding);
+        background_blur = 26.f * ui_scale();
+    }
+    else {
+        draw_list->AddRectFilled(pos, panel_max, IM_COL32_BLACK, rounding);
+    }
     draw_list->AddRectFilled(pos, panel_max, UI_Color_Card, rounding);
     draw_list->AddRect(pos, panel_max, UI_Color_Hairline, rounding);
 }
@@ -1566,6 +1579,7 @@ void UI::draw_console()
 void UI::run_imgui()
 {
     requests = UI_Requests{};
+    background_blur = 0.f;
     for (UI_Param& param : params) {
         param.changed = false;
     }

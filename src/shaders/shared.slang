@@ -229,6 +229,15 @@ SLANG_PUBLIC struct Copy_To_Swapchain_Params
     SLANG_PUBLIC uint swapchain_first_image_index;
 };
 
+SLANG_PUBLIC struct Blur_Background_Params
+{
+    SLANG_PUBLIC uint2 size;
+    SLANG_PUBLIC uint2 direction; // zero for the pass that shrinks the image
+    SLANG_PUBLIC uint source_index;
+    SLANG_PUBLIC uint target_index;
+    SLANG_PUBLIC float deviation; // in pixels of the small image
+};
+
 SLANG_PUBLIC struct Path_Tracing_Params
 {
     SLANG_PUBLIC uint output_image_index;

@@ -13,6 +13,7 @@ set BASEDIR=%~dp0
 set SPIRV=%BASEDIR%..\..\data\spirv
 
 %SLANGC% %BASEDIR%\apply_tone_mapping.slang -target spirv -matrix-layout-row-major -o %SPIRV%\apply_tone_mapping.spv
+%SLANGC% %BASEDIR%\blur_background.slang -target spirv -matrix-layout-row-major -o %SPIRV%\blur_background.spv
 %SLANGC% %BASEDIR%\copy_to_swapchain.slang -target spirv -matrix-layout-row-major -o %SPIRV%\copy_to_swapchain.spv
 %SLANGC% %BASEDIR%\patch_materials.slang -target spirv -matrix-layout-row-major -o %SPIRV%\patch_materials.spv
 %SLANGC% %BASEDIR%\raytrace_scene.chit.slang -target spirv -matrix-layout-row-major -o %SPIRV%\raytrace_scene.chit.spv

@@ -13,6 +13,8 @@ enum class Image_Descriptor_Index : uint32_t
     path_tracer_tonemap,
     direct_lighting_output,
     direct_lighting_tonemap,
+    background,
+    background_temp,
 
     // Project image indices use a separate numeric range for easier identification.
     first_project_image = 100

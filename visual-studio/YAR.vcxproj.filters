@@ -3,6 +3,9 @@
   <ItemGroup>
     <ClCompile Include="..\src\gpu\main.cpp" />
     <ClCompile Include="..\src\gpu\vk.cpp" />
+    <ClCompile Include="..\src\gpu\kernels\blur_background.cpp">
+      <Filter>kernels</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\gpu\kernels\copy_to_swapchain.cpp">
       <Filter>kernels</Filter>
     </ClCompile>
@@ -36,6 +39,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\gpu\vk.h" />
+    <ClInclude Include="..\src\gpu\kernels\blur_background.h">
+      <Filter>kernels</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\gpu\kernels\copy_to_swapchain.h">
       <Filter>kernels</Filter>
     </ClInclude>
@@ -101,6 +107,9 @@
       <Filter>shaders</Filter>
     </SlangShader>
     <SlangShader Include="..\src\shaders\apply_tone_mapping.slang">
+      <Filter>shaders</Filter>
+    </SlangShader>
+    <SlangShader Include="..\src\shaders\blur_background.slang">
       <Filter>shaders</Filter>
     </SlangShader>
     <SlangShader Include="..\src\shaders\copy_to_swapchain.slang">
