@@ -108,7 +108,7 @@ void UI::initialize(GLFWwindow* window, const UI_Init_Params& init_params)
         {"Restart accumulation", UI_Card::sampling, ImGuiKey_Backspace, &requests.restart_accumulation, &scene_loaded},
         {"Render reference image", UI_Card::reference, ImGuiKey_R, &requests.render_reference, &can_render_reference, true},
         {"Performance", UI_Card::none, ImGuiKey_P, &toggle_performance_requested},
-        {"Hide interface", UI_Card::none, ImGuiKey_F10, &toggle_ui_requested},
+        {"Hide interface", UI_Card::none, ImGuiKey_H, &toggle_ui_requested},
         {"Full screen", UI_Card::none, ImGuiKey_F11, &requests.toggle_full_screen},
         {"Write camera file", UI_Card::none, ImGuiKey_F1, &requests.write_camera_file, &scene_loaded},
         {"Quit", UI_Card::none, ImGuiMod_Ctrl | ImGuiKey_Q, &requests.quit}
@@ -353,28 +353,28 @@ void UI::draw_fps()
         text_width += ui_get_text_width(part.font, part.size, part.text) + part.gap;
     }
 
-    // The counter is a button that opens the performance card
-    const ImVec2 button_min = {roundf(text_right - text_width - 8.7f * scale), roundf(10.f * scale)};
-    const ImVec2 button_max = {roundf(display_width - 14.5f * scale), roundf(48.f * scale)};
-    const ImVec2 button_size = {button_max.x - button_min.x, button_max.y - button_min.y};
-
-    ImGui::SetNextWindowPos(button_min);
-    ImGui::SetNextWindowSize(button_size);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-    ImGui::Begin("FPS", nullptr, dock_window_flags);
-    ImGui::PopStyleVar();
-
-    ImGui::SetCursorScreenPos(button_min);
-    if (ImGui::InvisibleButton("button", button_size)) {
-        toggle_card(UI_Card::performance);
-    }
-    const bool hovered = ImGui::IsItemHovered();
-    ImGui::End();
-
-    // Drawn behind the window, like the dock items
     ImDrawList* draw_list = ImGui::GetBackgroundDrawList();
-    if (hovered || cards[int(UI_Card::performance)].open) {
-        draw_list->AddRectFilled(button_min, button_max, IM_COL32(255, 255, 255, 26), 10.f * scale);
+
+    // The counter is a button that opens the performance card
+    if (show_ui) {
+        const ImVec2 button_min = {roundf(text_right - text_width - 8.7f * scale), roundf(10.f * scale)};
+        const ImVec2 button_max = {roundf(display_width - 14.5f * scale), roundf(48.f * scale)};
+        const ImVec2 button_size = {button_max.x - button_min.x, button_max.y - button_min.y};
+
+        ImGui::SetNextWindowPos(button_min);
+        ImGui::SetNextWindowSize(button_size);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+        ImGui::Begin("FPS", nullptr, dock_window_flags);
+        ImGui::PopStyleVar();
+
+        ImGui::SetCursorScreenPos(button_min);
+        if (ImGui::InvisibleButton("button", button_size)) {
+            toggle_card(UI_Card::performance);
+        }
+        if (ImGui::IsItemHovered() || cards[int(UI_Card::performance)].open) {
+            draw_list->AddRectFilled(button_min, button_max, IM_COL32(255, 255, 255, 26), 10.f * scale);
+        }
+        ImGui::End();
     }
 
     const float baseline = 37.f * scale;
@@ -1373,24 +1373,17 @@ void UI::run_imgui()
         dragged_card = UI_Card::none;
         save_settings();
     }
-    if (!show_ui) {
+
+    // A click on the image closes the card that is not pinned
+    if (ImGui::IsMouseClicked(0) && !ImGui::GetIO().WantCaptureMouse) {
         close_unpinned_card();
-        console_open = false;
     }
 
+    refresh_stats();
+    draw_fps();
+
     if (show_ui) {
-        // A click on the image closes the card that is not pinned
-        if (ImGui::IsMouseClicked(0) && !ImGui::GetIO().WantCaptureMouse) {
-            close_unpinned_card();
-        }
-
-        refresh_stats();
-        draw_fps();
         draw_dock();
-        if (console_open) {
-            draw_console();
-        }
-
         for (int i = int(UI_Card::none) + 1; i < int(UI_Card::count); i++) {
             if (scene_loaded || UI_Card(i) == UI_Card::performance) {
                 if (cards[i].open) {
@@ -1398,10 +1391,13 @@ void UI::run_imgui()
                 }
             }
         }
-
-        // A pinned card stays open and comes back with the next scene
-        if (requests.unload_project) {
-            close_unpinned_card();
-        }
+    }
+    // Drawn even when the interface is hidden
+    if (console_open) {
+        draw_console();
+    }
+    // Only pinned cards come back with the next scene
+    if (requests.unload_project) {
+        close_unpinned_card();
     }
 }
