@@ -655,7 +655,6 @@ void UI::draw_card(UI_Card card)
 
     const float card_padding = 8.f * scale;
     const float text_margin = 15.5f * scale;
-    const float rows_top = roundf(30.5f * scale);
     const float row_height = roundf(33.f * scale);
     const float row_padding = 9.5f * scale;
     const float row_rounding = 9.f * scale;
@@ -666,9 +665,39 @@ void UI::draw_card(UI_Card card)
     const float button_padding = 11.6f * scale;
     const float button_rounding = 9.4f * scale;
 
-    char number_text[16];
     float card_width = 246.5f * scale;
-    float card_height = rows_top;
+    float card_height = roundf(30.5f * scale); // top of the first row
+
+    // Performance card
+    const int max_visible_timer_lines = 12;
+    const float section_title_height = roundf(16.f * scale);
+    const float graph_height = roundf(28.f * scale);
+    const float strip_height = roundf(10.f * scale);
+    const float timer_line_pitch = roundf(21.3f * scale);
+    int timer_line_count = 0;
+    float frame_time_title_top = 0.f;
+    float graph_top = 0.f;
+    float frame_time_numbers_top = 0.f;
+    float timers_title_top = 0.f;
+    float strip_top = 0.f;
+    float timer_lines_top = 0.f;
+    float timer_list_height = 0.f;
+    float rows_rule_top = 0.f;
+    if (card == UI_Card::performance) {
+        timer_line_count = int(timer_lines.size()) - 1; // without the frame timer
+        frame_time_title_top = roundf(11.5f * scale);
+        graph_top = frame_time_title_top + section_title_height + roundf(4.f * scale);
+        frame_time_numbers_top = graph_top + graph_height + roundf(6.f * scale);
+        timers_title_top = frame_time_numbers_top + timer_line_pitch + roundf(12.f * scale);
+        strip_top = timers_title_top + section_title_height + roundf(8.f * scale);
+        timer_lines_top = strip_top + strip_height + roundf(9.f * scale);
+        timer_list_height = float(min(timer_line_count, max_visible_timer_lines)) * timer_line_pitch;
+        rows_rule_top = timer_lines_top + timer_list_height + roundf(5.8f * scale);
+        card_height = rows_rule_top + 1.f + roundf(5.8f * scale);
+        card_width = 304.5f * scale;
+    }
+
+    char number_text[16];
     for (Row& row : rows) {
         float width = 0.f;
         if (row.key != ImGuiKey_None) {
@@ -705,36 +734,6 @@ void UI::draw_card(UI_Card card)
         card_width = max(card_width, ui_get_text_width(ui_fonts.text, note_size, note) + 2.f * (note_margin + card_padding));
     }
 
-    // Performance card
-    const int max_visible_timer_lines = 12;
-    const float section_title_height = roundf(16.f * scale);
-    const float graph_height = roundf(28.f * scale);
-    const float strip_height = roundf(10.f * scale);
-    const float timer_line_pitch = roundf(21.3f * scale);
-    int timer_line_count = 0;
-    float frame_time_rule_top = 0.f;
-    float frame_time_title_top = 0.f;
-    float graph_top = 0.f;
-    float frame_time_numbers_top = 0.f;
-    float timers_rule_top = 0.f;
-    float timers_title_top = 0.f;
-    float strip_top = 0.f;
-    float timer_lines_top = 0.f;
-    float timer_list_height = 0.f;
-    if (card == UI_Card::performance) {
-        timer_line_count = int(timer_lines.size()) - 1; // without the frame timer
-        frame_time_rule_top = roundf(card_height + 5.8f * scale);
-        frame_time_title_top = frame_time_rule_top + 1.f + roundf(8.f * scale);
-        graph_top = frame_time_title_top + section_title_height + roundf(4.f * scale);
-        frame_time_numbers_top = graph_top + graph_height + roundf(6.f * scale);
-        timers_rule_top = frame_time_numbers_top + timer_line_pitch + roundf(5.8f * scale);
-        timers_title_top = timers_rule_top + 1.f + roundf(8.f * scale);
-        strip_top = timers_title_top + section_title_height + roundf(8.f * scale);
-        timer_lines_top = strip_top + strip_height + roundf(9.f * scale);
-        timer_list_height = float(min(timer_line_count, max_visible_timer_lines)) * timer_line_pitch;
-        card_height = timer_lines_top + timer_list_height + 2.f * scale;
-        card_width = max(card_width, 304.5f * scale);
-    }
     card_width = roundf(card_width);
     card_height = roundf(card_height + card_padding);
 
@@ -766,9 +765,13 @@ void UI::draw_card(UI_Card card)
 
     begin_panel_window(get_card_title(card), card_min, {card_width, card_height});
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
-    const float title_baseline = card_min.y + roundf(23.5f * scale);
-    ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {card_min.x + text_margin, title_baseline},
-        UI_Color_Text_Faint, get_card_title(card), scale);
+
+    // The performance card starts with the title of its first section
+    if (card != UI_Card::performance) {
+        const float title_baseline = card_min.y + roundf(23.5f * scale);
+        ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {card_min.x + text_margin, title_baseline},
+            UI_Color_Text_Faint, get_card_title(card), scale);
+    }
 
     const float pin_button_size = roundf(22.f * scale);
     const ImVec2 pin_min = {card_max.x - card_padding - pin_button_size, card_min.y + roundf(8.5f * scale)};
@@ -899,11 +902,12 @@ void UI::draw_card(UI_Card card)
         const float left = card_min.x + text_margin;
         const float right = card_max.x - text_margin;
 
+        // Line between the timers and the rows
+        const float rule_top = card_min.y + rows_rule_top;
+        draw_list->AddRectFilled({left, rule_top}, {right, rule_top + 1.f}, UI_Color_Hairline);
+
         // Frame time
         {
-            const float rule_top = card_min.y + frame_time_rule_top;
-            draw_list->AddRectFilled({left, rule_top}, {right, rule_top + 1.f}, UI_Color_Hairline);
-
             const float title_top = card_min.y + frame_time_title_top;
             const float baseline = ui_get_centered_baseline(title_top, title_top + section_title_height, total_size);
             ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {left, baseline}, UI_Color_Text_Faint, "FRAME TIME", scale);
@@ -938,9 +942,6 @@ void UI::draw_card(UI_Card card)
         }
 
         // GPU frame
-        const float rule_top = card_min.y + timers_rule_top;
-        draw_list->AddRectFilled({left, rule_top}, {right, rule_top + 1.f}, UI_Color_Hairline);
-
         char duration_text[32];
         snprintf(duration_text, sizeof(duration_text), "%.2f ms", timer_lines[0].duration_ms);
         const float title_top = card_min.y + timers_title_top;
