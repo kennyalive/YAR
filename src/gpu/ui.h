@@ -148,7 +148,7 @@ struct UI
 
     bool console_open = false;
     char console_text[128] = {};
-    const char* console_new_text = nullptr; // replaces the text while it is edited
+    char console_new_text[128] = {}; // replaces the text while it is edited
     int console_selected_line = 0;
 
     bool toggle_performance_requested = false;

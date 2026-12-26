@@ -33,7 +33,7 @@ static const ImGuiWindowFlags dock_window_flags =
 
 static const float scrollbar_width = 14.f;
 
-static const float graph_seconds = 5.f;
+static const float graph_seconds = 3.f;
 
 // Place of the performance card under the FPS counter.
 // The distances are from the top right corner of the window at 100% scale
@@ -270,7 +270,7 @@ void UI::toggle_console()
     if (console_open) {
         close_unpinned_card();
         console_text[0] = 0;
-        console_new_text = nullptr;
+        console_new_text[0] = 0;
     }
 }
 
@@ -1317,7 +1317,7 @@ void UI::run_console_line(const Console_Line& line, const Console_Query& query)
         toggle_value(*line.param);
     }
     else if (!query.has_value) {
-        console_new_text = line.label;
+        snprintf(console_new_text, sizeof(console_new_text), "%s ", line.label);
         return;
     }
     else if (query.is_allowed_value(*line.param)) {
@@ -1379,12 +1379,11 @@ static void draw_console_line(ImDrawList* draw_list, const Console_Line& line, c
 // Replaces the text while the field is being edited
 static int update_console_text(ImGuiInputTextCallbackData* data)
 {
-    const char*& new_text = *(const char**)data->UserData;
-    if (new_text) {
+    char* new_text = (char*)data->UserData;
+    if (new_text[0]) {
         data->DeleteChars(0, data->BufTextLen);
         data->InsertChars(0, new_text);
-        data->InsertChars(data->BufTextLen, " ");
-        new_text = nullptr;
+        new_text[0] = 0;
     }
     // ImGui selects the entire text on focus
     if (data->EventActivated) {
@@ -1413,13 +1412,21 @@ void UI::draw_console()
     // Takes Enter before the text field does
     const ImGuiInputFlags enter_flags = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverActive;
     const bool enter_pressed = ImGui::Shortcut(ImGuiKey_Enter, enter_flags) || ImGui::Shortcut(ImGuiKey_KeypadEnter, enter_flags);
+    bool only_value_missing = false;
     if (line_count > 0) {
         const Console_Line& line = lines[console_selected_line];
+        only_value_missing = line.is_number() && !query.has_value && string_contains_ignore_case(console_text, line.label);
         if (enter_pressed) {
             run_console_line(line, query);
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Tab)) {
-            console_new_text = line.label;
+        // The first Tab fills in the label, the second one the default value
+        if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) && !query.has_value) {
+            if (only_value_missing) {
+                snprintf(console_new_text, sizeof(console_new_text), "%s %d", line.label, line.param->default_value);
+            }
+            else {
+                snprintf(console_new_text, sizeof(console_new_text), "%s ", line.label);
+            }
         }
     }
     if (!console_open) {
@@ -1483,7 +1490,7 @@ void UI::draw_console()
         ImGui::SetCursorScreenPos({text_left, roundf(baseline - ui_fonts.text->GetFontBaked(field_text_size)->Ascent)});
         ImGui::SetNextItemWidth(text_right - text_left);
         const bool edited = ImGui::InputTextWithHint("##text", "Type a command or a value, like samp 64", console_text, sizeof(console_text),
-            ImGuiInputTextFlags_CallbackAlways, update_console_text, &console_new_text);
+            ImGuiInputTextFlags_CallbackAlways, update_console_text, console_new_text);
         // A new search starts at the top of the list
         if (edited || ImGui::IsWindowAppearing()) {
             console_selected_line = 0;
@@ -1497,12 +1504,11 @@ void UI::draw_console()
         ImGui::PopStyleVar();
         ImGui::PopFont();
 
-        if (!edited && !query.has_value && line_count > 0) {
-            const Console_Line& line = lines[console_selected_line];
-            if (line.is_number() && string_contains_ignore_case(console_text, line.label)) {
-                const float hint_left = text_left + ui_get_text_width(ui_fonts.text, field_text_size, console_text) + gap;
-                ui_draw_text(draw_list, ui_fonts.text, field_text_size, {hint_left, baseline}, UI_Color_Text_Faint, "enter a value");
-            }
+        if (only_value_missing && !edited) {
+            char hint[32];
+            snprintf(hint, sizeof(hint), "default %d", lines[console_selected_line].param->default_value);
+            const float hint_left = text_left + ui_get_text_width(ui_fonts.text, field_text_size, console_text) + gap;
+            ui_draw_text(draw_list, ui_fonts.text, field_text_size, {hint_left, baseline}, UI_Color_Text_Faint, hint);
         }
         draw_list->AddRectFilled({console_min.x, rule_top}, {console_max.x, rule_top + 1.f}, UI_Color_Hairline);
     }
