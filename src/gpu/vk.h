@@ -126,6 +126,7 @@ VkPipeline vk_create_compute_pipeline(
 
 void vk_begin_frame();
 void vk_end_frame();
+void vk_wait_for_submitted_frames();
 
 void vk_execute(VkCommandPool command_pool, VkQueue queue, Function_Ref<void(VkCommandBuffer)> recorder);
 

@@ -408,6 +408,11 @@ void YAR::run_frame()
 }
 
 void YAR::draw_frame() {
+    // With vsync, two frames in flight can start in pairs, so the frame time
+    // alternates between short and long. Submit one frame at a time instead
+    if (vsync) {
+        vk_wait_for_submitted_frames();
+    }
     vk_begin_frame();
     time_keeper.retrieve_query_results(); // get timestamp values from the previous frame
     timer_frame->start();

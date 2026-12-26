@@ -1040,6 +1040,11 @@ void vk_end_frame()
     vk.frame_index = 1 - vk.frame_index;
 }
 
+void vk_wait_for_submitted_frames()
+{
+    VK_CHECK(vkWaitForFences(vk.device, 2, vk.frame_fence, VK_TRUE, UINT64_MAX));
+}
+
 void vk_execute(VkCommandPool command_pool, VkQueue queue, Function_Ref<void(VkCommandBuffer)> recorder)
 {
     VkCommandBufferAllocateInfo alloc_info { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
