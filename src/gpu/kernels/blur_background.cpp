@@ -5,8 +5,8 @@
 #include "shaders/shared.slang"
 
 // The blur hides the low resolution, so the size does not depend on the window
-static const uint32_t image_width = 384;
-static const uint32_t image_height = 216;
+static const uint32_t image_width = 192;
+static const uint32_t image_height = 108;
 
 static Vk_Image create_background_image(const char* name)
 {
@@ -39,6 +39,8 @@ void Blur_Background::destroy()
 static void dispatch_pass(uint32_t source_index, uint32_t target_index, uint2 direction, float deviation)
 {
     const uint32_t group_size = 8; // according to shader
+    const uint32_t group_count_x = (image_width + group_size - 1) / group_size;
+    const uint32_t group_count_y = (image_height + group_size - 1) / group_size;
 
     GPU_Types::Blur_Background_Params params{};
     params.size = { image_width, image_height };
@@ -53,7 +55,7 @@ static void dispatch_pass(uint32_t source_index, uint32_t target_index, uint2 di
     push_data_info.data.size = sizeof(params);
     vkCmdPushDataEXT(vk.command_buffer, &push_data_info);
 
-    vkCmdDispatch(vk.command_buffer, image_width / group_size, image_height / group_size, 1);
+    vkCmdDispatch(vk.command_buffer, group_count_x, group_count_y, 1);
 }
 
 static void sync_access(VkImage image, VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
