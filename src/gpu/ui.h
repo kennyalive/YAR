@@ -154,9 +154,29 @@ struct UI
     bool toggle_performance_requested = false;
     bool toggle_ui_requested = false;
 
+    // Points of the frame time graph, the oldest is the first.
+    // Short frames share a point to keep the cost of the graph stable
+    struct Frame_Time_Point
+    {
+        double time; // end of the last frame
+        int frame_count;
+        float min_ms;
+        float max_ms;
+        float sum_ms;
+    };
+    Array<Frame_Time_Point> frame_time_points;
+    int graph_range_ms = 40; // slower frames are cut off at the top of the graph
+
     // Refreshed a few times per second to keep the digits readable
     double stats_refresh_time = -1.0;
-    float displayed_fps = 0.f;
+    float displayed_frame_time = 0.f; // average of the last half second
+    struct Frame_Time_Stats
+    {
+        float min_ms;
+        float avg_ms;
+        float max_ms;
+    };
+    Frame_Time_Stats frame_time_stats = {}; // covers the whole graph
     struct Timer_Line
     {
         const char* name;
@@ -173,6 +193,7 @@ private:
     void toggle_card(UI_Card card);
     void toggle_console();
     void handle_shortcuts();
+    void record_frame_time();
     void refresh_stats();
     void draw_fps();
     void draw_card(UI_Card card);

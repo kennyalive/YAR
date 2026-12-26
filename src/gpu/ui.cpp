@@ -33,6 +33,8 @@ static const ImGuiWindowFlags dock_window_flags =
 
 static const float scrollbar_width = 14.f;
 
+static const float graph_seconds = 5.f;
+
 // Place of the performance card under the FPS counter.
 // The distances are from the top right corner of the window at 100% scale
 static const Vector2 performance_card_place = {14.5f, 56.5f};
@@ -103,7 +105,8 @@ void UI::initialize(GLFWwindow* window, const UI_Init_Params& init_params)
         choice_param("Renderer", UI_Card::technique, init_params.active_renderer, renderer_names, renderer_keys),
         toggle_param("Vertical sync", UI_Card::performance, init_params.vsync),
         number_param("Samples per pixel", UI_Card::reference, &ref_spp, 1, 4096, reference_sample_counts),
-        number_param("Reference threads", UI_Card::none, &ref_thread_count, 0, int(logical_processor_count()), {})
+        number_param("Reference threads", UI_Card::none, &ref_thread_count, 0, int(logical_processor_count()), {}),
+        number_param("Frame time graph range (ms)", UI_Card::none, &graph_range_ms, 1, 1000, {})
     };
     actions = {
         {"Open...", UI_Card::project, ImGuiMod_Ctrl | ImGuiKey_O, &requests.open_project},
@@ -301,6 +304,53 @@ void UI::handle_shortcuts()
     }
 }
 
+void UI::record_frame_time()
+{
+    const double time = ImGui::GetTime();
+    const float frame_time = 1000.f * ImGui::GetIO().DeltaTime;
+
+    // Remove the points that left the graph
+    size_t removed_count = 0;
+    while (removed_count < frame_time_points.size() && frame_time_points[removed_count].time < time - graph_seconds) {
+        removed_count++;
+    }
+    if (removed_count > 0) {
+        for (size_t i = removed_count; i < frame_time_points.size(); i++) {
+            frame_time_points[i - removed_count] = frame_time_points[i];
+        }
+        frame_time_points.resize(frame_time_points.size() - removed_count);
+    }
+
+    // Short frames share a point until it covers 10 ms
+    if (frame_time_points.empty() || frame_time_points.last().sum_ms >= 10.f) {
+        frame_time_points.add({.min_ms = frame_time, .max_ms = frame_time});
+    }
+    Frame_Time_Point& point = frame_time_points.last();
+    point.time = time;
+    point.frame_count++;
+    point.min_ms = min(point.min_ms, frame_time);
+    point.max_ms = max(point.max_ms, frame_time);
+    point.sum_ms += frame_time;
+}
+
+static UI::Frame_Time_Stats get_frame_time_stats(Span<const UI::Frame_Time_Point> points, float last_seconds)
+{
+    const double start_time = ImGui::GetTime() - last_seconds;
+    float min_ms = FLT_MAX;
+    float max_ms = 0.f;
+    float sum_ms = 0.f;
+    int frame_count = 0;
+    for (const UI::Frame_Time_Point& point : points) {
+        if (point.time >= start_time) {
+            min_ms = min(min_ms, point.min_ms);
+            max_ms = max(max_ms, point.max_ms);
+            sum_ms += point.sum_ms;
+            frame_count += point.frame_count;
+        }
+    }
+    return {min_ms, sum_ms / float(frame_count), max_ms};
+}
+
 static void add_timer_lines(Array<UI::Timer_Line>& lines, const Vk_Timer* timer, int depth, int color_index)
 {
     lines.add({timer->name, timer->duration_ms, depth, color_index});
@@ -316,7 +366,8 @@ void UI::refresh_stats()
         return;
     }
     stats_refresh_time = time;
-    displayed_fps = ImGui::GetIO().Framerate;
+    displayed_frame_time = get_frame_time_stats(frame_time_points, 0.5f).avg_ms;
+    frame_time_stats = get_frame_time_stats(frame_time_points, graph_seconds);
 
     // Only the largest timers get a segment in the strip
     const size_t max_strip_timers = 7;
@@ -343,8 +394,8 @@ void UI::draw_fps()
 {
     char fps_text[16];
     char ms_text[16];
-    snprintf(fps_text, sizeof(fps_text), "%.0f", displayed_fps);
-    snprintf(ms_text, sizeof(ms_text), "%.1f", 1000.f / displayed_fps);
+    snprintf(fps_text, sizeof(fps_text), "%.0f", 1000.f / displayed_frame_time);
+    snprintf(ms_text, sizeof(ms_text), "%.1f", displayed_frame_time);
 
     // Round font sizes, ImGui draws a size like 24.6 blurry
     const float scale = ui_scale();
@@ -518,6 +569,27 @@ static void set_card_place(UI_Card_State& state, ImVec2 card_min, ImVec2 card_ma
     state.edge_distance = {(state.from_right ? right : card_min.x) / scale, (state.from_bottom ? bottom : card_min.y) / scale};
 }
 
+static void draw_frame_time_graph(ImDrawList* draw_list, ImVec2 graph_min, ImVec2 graph_max, Span<const UI::Frame_Time_Point> points, float range_ms)
+{
+    const float line_width = 1.4f * ui_scale();
+    const float pixels_per_second = (graph_max.x - graph_min.x) / graph_seconds;
+    const float pixels_per_ms = (graph_max.y - graph_min.y) / range_ms;
+    const double time = ImGui::GetTime();
+
+    ImVec2 previous;
+    for (size_t i = 0; i < points.size(); i++) {
+        const float x = graph_max.x - float(time - points[i].time) * pixels_per_second;
+        const ImVec2 fastest = {x, graph_max.y - min(points[i].min_ms, range_ms) * pixels_per_ms};
+        const ImVec2 slowest = {x, graph_max.y - min(points[i].max_ms, range_ms) * pixels_per_ms};
+        if (i > 0) {
+            draw_list->AddLine(previous, fastest, UI_Color_Accent, line_width);
+        }
+        draw_list->AddLine(fastest, slowest, UI_Color_Accent, line_width);
+        previous = slowest;
+    }
+    draw_list->AddRectFilled({graph_min.x, graph_max.y}, {graph_max.x, graph_max.y + 1.f}, UI_Color_Hairline);
+}
+
 void UI::draw_card(UI_Card card)
 {
     UI_Card_State& state = cards[int(card)];
@@ -620,23 +692,31 @@ void UI::draw_card(UI_Card card)
         card_width = max(card_width, ui_get_text_width(ui_fonts.text, note_size, note) + 2.f * (note_margin + card_padding));
     }
 
-    // The performance card lists the GPU timers under its rows.
-    // The first timer line is the frame timer, it is shown in the title of the list
+    // Performance card
     const int max_visible_timer_lines = 12;
-    const float timers_title_height = roundf(16.f * scale);
+    const float section_title_height = roundf(16.f * scale);
+    const float graph_height = roundf(28.f * scale);
     const float strip_height = roundf(10.f * scale);
     const float timer_line_pitch = roundf(21.3f * scale);
     int timer_line_count = 0;
+    float frame_time_rule_top = 0.f;
+    float frame_time_title_top = 0.f;
+    float graph_top = 0.f;
+    float frame_time_numbers_top = 0.f;
     float timers_rule_top = 0.f;
     float timers_title_top = 0.f;
     float strip_top = 0.f;
     float timer_lines_top = 0.f;
     float timer_list_height = 0.f;
     if (card == UI_Card::performance) {
-        timer_line_count = int(timer_lines.size()) - 1;
-        timers_rule_top = roundf(card_height + 5.8f * scale);
+        timer_line_count = int(timer_lines.size()) - 1; // without the frame timer
+        frame_time_rule_top = roundf(card_height + 5.8f * scale);
+        frame_time_title_top = frame_time_rule_top + 1.f + roundf(8.f * scale);
+        graph_top = frame_time_title_top + section_title_height + roundf(4.f * scale);
+        frame_time_numbers_top = graph_top + graph_height + roundf(6.f * scale);
+        timers_rule_top = frame_time_numbers_top + timer_line_pitch + roundf(5.8f * scale);
         timers_title_top = timers_rule_top + 1.f + roundf(8.f * scale);
-        strip_top = timers_title_top + timers_title_height + roundf(8.f * scale);
+        strip_top = timers_title_top + section_title_height + roundf(8.f * scale);
         timer_lines_top = strip_top + strip_height + roundf(9.f * scale);
         timer_list_height = float(min(timer_line_count, max_visible_timer_lines)) * timer_line_pitch;
         card_height = timer_lines_top + timer_list_height + 2.f * scale;
@@ -806,13 +886,52 @@ void UI::draw_card(UI_Card card)
         const float left = card_min.x + text_margin;
         const float right = card_max.x - text_margin;
 
+        // Frame time
+        {
+            const float rule_top = card_min.y + frame_time_rule_top;
+            draw_list->AddRectFilled({left, rule_top}, {right, rule_top + 1.f}, UI_Color_Hairline);
+
+            const float title_top = card_min.y + frame_time_title_top;
+            const float baseline = ui_get_centered_baseline(title_top, title_top + section_title_height, total_size);
+            ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {left, baseline}, UI_Color_Text_Faint, "FRAME TIME", scale);
+
+            const ImVec2 graph_min = {left, card_min.y + graph_top};
+            draw_frame_time_graph(draw_list, graph_min, {right, graph_min.y + graph_height}, frame_time_points, float(graph_range_ms));
+
+            struct Number
+            {
+                const char* label;
+                float value;
+                const char* unit;
+                float alignment;
+            };
+            const Number numbers[] = {
+                {"min", frame_time_stats.min_ms, "", 0.f},
+                {"avg", frame_time_stats.avg_ms, "", 0.5f},
+                {"max", frame_time_stats.max_ms, " ms", 1.f}
+            };
+            const float label_gap = 6.f * scale;
+            const float numbers_top = card_min.y + frame_time_numbers_top;
+            const float numbers_baseline = ui_get_centered_baseline(numbers_top, numbers_top + line_height, line_size);
+            for (const Number& number : numbers) {
+                char text[32];
+                snprintf(text, sizeof(text), number.value < 100.f ? "%.1f%s" : "%.0f%s", number.value, number.unit);
+                const float label_width = ui_get_text_width(ui_fonts.text, line_size, number.label) + label_gap;
+                const float width = label_width + ui_get_text_width(ui_fonts.numbers, line_size, text);
+                const float x = left + number.alignment * (right - left - width);
+                ui_draw_text(draw_list, ui_fonts.text, line_size, {x, numbers_baseline}, UI_Color_Text_Dim, number.label);
+                ui_draw_text(draw_list, ui_fonts.numbers, line_size, {x + label_width, numbers_baseline}, UI_Color_Text, text);
+            }
+        }
+
+        // GPU frame
         const float rule_top = card_min.y + timers_rule_top;
         draw_list->AddRectFilled({left, rule_top}, {right, rule_top + 1.f}, UI_Color_Hairline);
 
         char duration_text[32];
         snprintf(duration_text, sizeof(duration_text), "%.2f ms", timer_lines[0].duration_ms);
         const float title_top = card_min.y + timers_title_top;
-        const float baseline = ui_get_centered_baseline(title_top, title_top + timers_title_height, total_size);
+        const float baseline = ui_get_centered_baseline(title_top, title_top + section_title_height, total_size);
         ui_draw_spaced_text(draw_list, ui_fonts.text_semibold, title_size, {left, baseline}, UI_Color_Text_Faint, "GPU FRAME", scale);
         ui_draw_text(draw_list, ui_fonts.numbers, total_size, {right - ui_get_text_width(ui_fonts.numbers, total_size, duration_text), baseline},
             UI_Color_Text_Dim, duration_text);
@@ -855,6 +974,7 @@ void UI::draw_card(UI_Card card)
             draw_segment(segment_left, strip_max.x, UI_Color_Text_Faint);
         }
 
+        // Timer list
         const float list_top = card_min.y + timer_lines_top;
         const float content_height = float(timer_line_count) * timer_line_pitch;
         const bool scrollable = content_height > timer_list_height;
@@ -1469,6 +1589,7 @@ void UI::run_imgui()
         close_unpinned_card();
     }
 
+    record_frame_time();
     refresh_stats();
     draw_fps();
 
