@@ -169,10 +169,18 @@ void YAR::shutdown() {
 void YAR::recreate_swapchain()
 {
     VK_CHECK(vkDeviceWaitIdle(vk.device));
-    destroy_resolution_dependent_resources();
+
+    const VkExtent2D previous_size = vk.surface_size;
     vk_destroy_swapchain();
     vk_create_swapchain(vsync);
-    create_resolution_dependent_resources();
+
+    if (vk.surface_size.width != previous_size.width || vk.surface_size.height != previous_size.height) {
+        destroy_resolution_dependent_resources();
+        create_resolution_dependent_resources();
+    }
+    else {
+        write_resolution_dependent_descriptors();
+    }
 }
 
 void YAR::create_resolution_dependent_resources()
